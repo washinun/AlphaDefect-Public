@@ -533,6 +533,7 @@ def load_weights(net: PolicyValueNet, path: str, current: int, wp: dict | None =
     if blob["version"] != current:
         # use_ema：评测用学习端的滑动平均权重（决策记录 223），文件里没有就用当前参数
         load_state(net, blob["ema_state"] if use_ema and blob.get("ema_state") else blob["state"])
+        net.infer_ready()
         # 胜率势能的模型与系数（决策记录 189）：wp 为 {"net", "coef", "device"}，随权重一起换
         if wp is not None and blob.get("winprob"):
             if wp.get("net") is None:
@@ -1000,7 +1001,7 @@ def _actor_loop(rank: int, cfg, weights_path: str, out_queue, stop_event) -> Non
                 for k_, v_ in split_meta(bt.macro, bt.cand_step).items():
                     setattr(bt, k_, v_)
                 batch = bt.to(device)
-                with torch.no_grad(), torch.autocast(device.type, dtype=torch.bfloat16, enabled=cfg.actor_bf16 and device.type == "cuda"):
+                with torch.inference_mode(), torch.autocast(device.type, dtype=torch.bfloat16, enabled=cfg.actor_bf16 and device.type == "cuda"):
                     if views:
                         logits, values, z = net.forward_phi(batch)
                     else:

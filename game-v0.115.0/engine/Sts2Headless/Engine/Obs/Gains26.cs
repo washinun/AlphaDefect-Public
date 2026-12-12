@@ -259,42 +259,51 @@ public sealed partial class Observation
     ///   失落鲁特琴（LostLutePower.AfterCardPlayed）：打出本回合第一张某种旋律时，每个新旋律从抽牌堆顶自动打出层数张；顶上已知的部分算进来。
     /// handDelta 为除了这张牌自己之外手牌张数的变化（≤ 0），gone 为确定离手的牌。
     /// </summary>
+    static readonly List<CardModel> EmptyCardList = new(0);
+
     (List<CardModel> plays, int handDelta, List<CardModel>? gone) AutoPlays(CardModel card, Player me)
     {
+        bool isAutoCard = card is ChoChorus or TheFool or TheDevil or Optimism;
+        LostLutePower? lute = me.Creature.GetPower<LostLutePower>();
+        bool hasLute = lute != null && lute.Amount > 0 && IsMelody(card);
+        if (!isAutoCard && !hasLute) return (EmptyCardList, 0, null);
         var res = new List<CardModel>();
         int hd = 0; List<CardModel>? gone = null;
         try
         {
             var pcs = me.PlayerCombatState!;
-            var others = pcs.Hand.Cards.Where(c => !ReferenceEquals(c, card)).ToList();
-            switch (card)
+            if (isAutoCard)
             {
-                case ChoChorus:
-                    gone = others.Where(c => c.Tags.Contains(CardTag.Wah) || c.Tags.Contains(CardTag.Ki)).ToList();
-                    res.AddRange(gone); hd = -gone.Count;
-                    break;
-                case TheFool:
+                var others = pcs.Hand.Cards.Where(c => !ReferenceEquals(c, card)).ToList();
+                switch (card)
                 {
-                    // v0.114.0：没有能打出的牌时不再改挑“不能打出”的牌（TheFool.OnPlay 删掉了回退分支），不能打出的牌留在手里
-                    int n = card.DynamicVars.Cards.IntValue;
-                    var ok = others.Where(c => !Kw(c).Contains(CardKeyword.Unplayable)).ToList();
-                    hd = -Math.Min(n, ok.Count);
-                    if (ok.Count <= n) { res.AddRange(ok); gone = new List<CardModel>(ok); }
-                    else if (ok.All(c => SameCard(c, ok[0]))) { res.AddRange(ok.Take(n)); gone = new List<CardModel>(res); }
-                    break;
+                    case ChoChorus:
+                        gone = others.Where(c => c.Tags.Contains(CardTag.Wah) || c.Tags.Contains(CardTag.Ki)).ToList();
+                        res.AddRange(gone); hd = -gone.Count;
+                        break;
+                    case TheFool:
+                    {
+                        // v0.114.0：没有能打出的牌时不再改挑“不能打出”的牌（TheFool.OnPlay 删掉了回退分支），不能打出的牌留在手里
+                        int n = card.DynamicVars.Cards.IntValue;
+                        var ok = others.Where(c => !Kw(c).Contains(CardKeyword.Unplayable)).ToList();
+                        hd = -Math.Min(n, ok.Count);
+                        if (ok.Count <= n) { res.AddRange(ok); gone = new List<CardModel>(ok); }
+                        else if (ok.All(c => SameCard(c, ok[0]))) { res.AddRange(ok.Take(n)); gone = new List<CardModel>(res); }
+                        break;
+                    }
+                    case TheDevil:
+                        gone = others; hd = -others.Count;
+                        res.AddRange(KnownTop(pcs, others.Count));
+                        break;
+                    // v0.114.0 新牌乐观：消耗手里所有悲伤（Optimism.OnPlay：Hand 里 c is Sadness 的逐张 CardCmd.Exhaust），之后每张抽 1（见 CardGains）
+                    case Optimism:
+                        gone = others.Where(c => c is Sadness).ToList(); hd = -gone.Count;
+                        break;
                 }
-                case TheDevil:
-                    gone = others; hd = -others.Count;
-                    res.AddRange(KnownTop(pcs, others.Count));
-                    break;
-                // v0.114.0 新牌乐观：消耗手里所有悲伤（Optimism.OnPlay：Hand 里 c is Sadness 的逐张 CardCmd.Exhaust），之后每张抽 1（见 CardGains）
-                case Optimism:
-                    gone = others.Where(c => c is Sadness).ToList(); hd = -gone.Count;
-                    break;
             }
-            if (me.Creature.GetPower<LostLutePower>() is { } lute && lute.Amount > 0 && IsMelody(card))
+            if (hasLute)
             {
-                int k = NewMelodyTags(me, card) * lute.Amount;
+                int k = NewMelodyTags(me, card) * lute!.Amount;
                 if (k > 0 && card is not TheDevil) res.AddRange(KnownTop(pcs, k));
             }
         }
@@ -343,8 +352,6 @@ public sealed partial class Observation
             int plays = PlayCount(c, tgt);
             float Var(string name) => c.DynamicVars.TryGetValue(name, out var v) ? (float)v.BaseValue : 0;
             bool tgtDead = tgt != null && killed != null && killed.Contains(tgt);
-            bool arrowed = tgt != null && NailHits(tgt);
-            bool mine = tgt != null && tgt.GetPowerInstances<ImpaledPower>().Any(p => p.Applier == me.Creature && p.Arrows.Count > 0);
             if (EnergyCards.Contains(c.GetType())) en += Var("Energy") * plays;
             if (DrawCards.Contains(c.GetType())) cards += Var("Cards") * plays;
             switch (c)
@@ -356,7 +363,7 @@ public sealed partial class Observation
                     en += left * (MathF.Pow(2, plays) - 1);
                     break;
                 }
-                case BowSmack when arrowed: en += Var("Energy") * plays; break;
+                case BowSmack when tgt != null && NailHits(tgt): en += Var("Energy") * plays; break;
                 case Sunder when tgtDead: en += Var("Energy"); break;
                 case Restlessness when pcs.Hand.Cards.Count == 1: en += Var("Energy"); cards += Var("Cards"); break;
                 case ForgottenRitual when CombatManager.Instance.History.Entries.OfType<MegaCrit.Sts2.Core.Combat.History.Entries.CardExhaustedEntry>()
@@ -370,8 +377,8 @@ public sealed partial class Observation
                     if (c.DynamicVars.TryGetValue("CalculatedCards", out var cc2) && cc2 is CalculatedVar cv2) cards += (float)cv2.Calculate(tgt);
                     break;
                 case DaggerThrow or EscapePlan: cards += plays; break;
-                case KiHop when arrowed: cards += Var("Cards") * plays; break;
-                case Wrest when mine: cards += Var("Cards"); break;
+                case KiHop when tgt != null && NailHits(tgt): cards += Var("Cards") * plays; break;
+                case Wrest when tgt != null && tgt.GetPowerInstances<ImpaledPower>().Any(p => p.Applier == me.Creature && p.Arrows.Count > 0): cards += Var("Cards"); break;
                 case KiChant when pcs.DrawPile.Cards.Count + pcs.DiscardPile.Cards.Count > 0: cards += 1; break;
                 // v0.114.0：怒放改成把手里一张牌变化成神射（Florescence.OnPlay：CardSelectCmd.FromHand → CardCmd.Transform），手牌张数不变，不再算进手
                 case BlotOutTheSky: cards += 1; break;
@@ -392,13 +399,23 @@ public sealed partial class Observation
                 case LockedIn when pcs.DrawPile.Cards.Any(IsShoot): cards += 1; break;
             }
             // 拔箭与射箭
-            var (rh, rd, shots) = c.Type == CardType.Attack || c is Recall or Uproot or Wrest ? ArrowsOut(c, tgt, me, tgtDead) : (0, 0, 0);
-            if (c is EpicRetrieval) en += Var("Energy") * (rh + rd);      // 目标被打死时拔出的箭，来源也是这张牌（ImpaledPower.AfterDeath）
-            if (rh + rd > 0 && me.Creature.GetPower<YahPower>() is { } yah) en += yah.Amount * (rh + rd);      // v0.115.0：每回合一次的限制删掉，每拔出一支箭都给
-            if (shots > 0) cards += pcs.DiscardPile.Cards.Count(x => x is WhistlingArrows);
-            // v0.114.0：花样射击不再回手，改为射出箭时抽 Cards（2/3）张（TrickShot.OnPlay：ShootArrowAtTarget 返回真才 CardPileCmd.Draw）；
-            // 每次打出各抽一次，只有前“可用箭数”次射得出箭（目标在前一次被打死时后面几次返回假，这里不细分）
-            if (c is TrickShot) cards += Var("Cards") * shots;
+            if (c.Type == CardType.Attack || c is Recall or Uproot or Wrest)
+            {
+                YahPower? yah = me.Creature.GetPower<YahPower>();
+                int whistleCount = 0;
+                var disc = pcs.DiscardPile.Cards;
+                for (int di = 0; di < disc.Count; di++) if (disc[di] is WhistlingArrows) whistleCount++;
+                if (c is EpicRetrieval or TrickShot || yah != null || whistleCount > 0)
+                {
+                    var (rh, rd, shots) = ArrowsOut(c, tgt, me, tgtDead);
+                    if (c is EpicRetrieval) en += Var("Energy") * (rh + rd);      // 目标被打死时拔出的箭，来源也是这张牌（ImpaledPower.AfterDeath）
+                    if (rh + rd > 0 && yah != null) en += yah.Amount * (rh + rd);      // v0.115.0：每回合一次的限制删掉，每拔出一支箭都给
+                    if (shots > 0 && whistleCount > 0) cards += whistleCount;
+                    // v0.114.0：花样射击不再回手，改为射出箭时抽 Cards（2/3）张（TrickShot.OnPlay：ShootArrowAtTarget 返回真才 CardPileCmd.Draw）；
+                    // 每次打出各抽一次，只有前“可用箭数”次射得出箭（目标在前一次被打死时后面几次返回假，这里不细分）
+                    if (c is TrickShot) cards += Var("Cards") * shots;
+                }
+            }
             // v0.114.0：箭矢戳击不再从弃牌堆拿射击牌（ArrowStab.OnPlay 改成伤害 + 瞄准），不进手
             // 曲中意
             if (IsMelody(c) && me.Creature.GetPower<MotifPower>() is { } motif) cards += motif.Amount * NewMelodyTags(me, c);
@@ -449,10 +466,18 @@ public sealed partial class Observation
             // 永世沙漏的凋萎存在（WitheringPresencePower.AfterCardPlayed）：倒数到 0 时往手里塞一张凋萎，每 6 张一轮
             if (ch.Kind == ActionKind.PlayCard && ch.A is CardModel pc)
             {
-                int p = PlayCount(pc, ch.B as Creature);
-                foreach (var f in me.Creature.CombatState!.Creatures)
-                    foreach (var wp in f.GetPowerInstances<WitheringPresencePower>())
-                        if (wp.DisplayAmount >= 1 && wp.DisplayAmount <= p) cards += 1 + (p - wp.DisplayAmount) / 6;
+                var cres = me.Creature.CombatState!.Creatures;
+                int p = -1;
+                for (int ci = 0; ci < cres.Count; ci++)
+                {
+                    var pws = cres[ci].Powers;
+                    for (int pi = 0; pi < pws.Count; pi++)
+                        if (pws[pi] is WitheringPresencePower wp)
+                        {
+                            if (p < 0) p = PlayCount(pc, ch.B as Creature);
+                            if (wp.DisplayAmount >= 1 && wp.DisplayAmount <= p) cards += 1 + (p - wp.DisplayAmount) / 6;
+                        }
+                }
             }
             if (me.Creature.HasPower<NoEnergyGainPower>()) en = 0;
             if (me.Creature.HasPower<NoDrawPower>()) cards = 0;

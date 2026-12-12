@@ -23,6 +23,9 @@ namespace Sts2Headless;
 // 候选的整数与 12 个特征：出牌伤害预览、打全体与附带伤害、占卜、购买、候选级的“活过本回合”（从 Observation.cs 拆出，见 引擎模块与游戏更新适配.md）
 public sealed partial class Observation
 {
+    [ThreadStatic] static Dictionary<Creature, float>? _hlReuse;
+    [ThreadStatic] static Dictionary<Creature, int>? _poutReuse;
+
     /// <summary>候选（动作类型、对象 A/B、词表 ID 与 12 个特征）；引用到尚未编码的对象时补一条“供选择”区域的记录。</summary>
     void AddChoices(Decision d, Player me, bool inCombat, bool labels)
     {
@@ -54,8 +57,10 @@ public sealed partial class Observation
             float c4 = 0, c5 = 0, c6 = 0, c7 = 0;
             List<Creature>? killed = null;      // 这一步打得死的敌人（候选 10 不算它们的攻击）
             // 格式 23：这一步对每个敌人造成的掉血（判断加毒、打伤之后毒不毒得死用）；毒性爆发结算之后每个敌人剩下的毒
-            var hl = (V23 || F113) && inCombat ? new Dictionary<Creature, float>() : null;      // F113 第四轮：所有格式都记（敌人的阈值眩晕用）
-            var pout = V23 && inCombat ? new Dictionary<Creature, int>() : null;
+            Dictionary<Creature, float>? hl = null;
+            if ((V23 || F113) && inCombat) { hl = _hlReuse ??= new Dictionary<Creature, float>(8); hl.Clear(); }
+            Dictionary<Creature, int>? pout = null;
+            if (V23 && inCombat) { pout = _poutReuse ??= new Dictionary<Creature, int>(8); pout.Clear(); }
             if (ch.Kind == ActionKind.PlayCard && ch.A is CardModel pcard && ch.B is Creature tgt)
             {
                 var (pd, _, hits) = Preview(pcard, tgt);
@@ -160,10 +165,13 @@ public sealed partial class Observation
                     if (ch.Kind == ActionKind.PlayCard && ch.A is CardModel pc2)
                     {
                         var tgt2 = ch.B as Creature;
-                        var (_, pb, _) = Preview(pc2, tgt2);
-                        // F113：啾 四肢、啾 坚定、亡者之门一次打出获得多次格挡；第五轮：拉伸只给第一次打出（CardBlockTotal）
-                        if (pb > 0) c8 = F113 ? CardBlockTotal(pc2, pb, PlayCount(pc2, tgt2)) : pb * PlayCount(pc2, tgt2);
-                        Preview(pc2, null);
+                        if (HasBlockVar(pc2))
+                        {
+                            var (_, pb, _) = Preview(pc2, tgt2);
+                            // F113：啾 四肢、啾 坚定、亡者之门一次打出获得多次格挡；第五轮：拉伸只给第一次打出（CardBlockTotal）
+                            if (pb > 0) c8 = F113 ? CardBlockTotal(pc2, pb, PlayCount(pc2, tgt2)) : pb * PlayCount(pc2, tgt2);
+                            if (tgt2 != null) Preview(pc2, null);
+                        }
                         // 第七轮（F113）：激发（双重释放等、球位满了挤掉的）、暴风雨、集中变化也算，激发打死的敌人进不算名单（见 OrbFx）
                         if (F113)
                         {
@@ -201,35 +209,65 @@ public sealed partial class Observation
                 // 第七轮（F113）：做完这一步之后，回合末确定的被动伤害（玻璃球、只剩一个可攻击敌人时的闪电球，冰雹风暴、炸弹等，见 EndTurnPreview 的 sure）
                 // 打得死的敌人不会出手，进不算名单。充能球那几段按这一步之后的球（_orbAfter：激发、生成、集中变化之后）与这一步之后还活着的敌人重算
                 // （打死一个之后只剩一个，闪电的被动就打得准）；这一步掉过血的敌人按格挡已打光算
-                if (F113 && _sureHits != null && ch.Kind is ActionKind.PlayCard or ActionKind.UsePotion)
+                if (F113 && _sureHits != null && _sureHits.Count > 0 && ch.Kind is ActionKind.PlayCard or ActionKind.UsePotion)
                 {
                     var csx = me.Creature.CombatState!;
-                    var live = Hittable(csx).Where(f => f.IsAlive && !(killed?.Contains(f) ?? false)).ToList();
-                    var orbsNow = _orbAfter ?? me.PlayerCombatState!.OrbQueue.Orbs.Select(o => (k: o switch
+                    var orbsRaw = me.PlayerCombatState!.OrbQueue.Orbs;
+                    bool hasOrbs = _orbAfter != null ? _orbAfter.Count > 0 : orbsRaw.Count > 0;
+                    bool hasNonOrbSure = false;
+                    if (!hasOrbs)
                     {
-                        MegaCrit.Sts2.Core.Models.Orbs.LightningOrb => 'L', MegaCrit.Sts2.Core.Models.Orbs.GlassOrb => 'G', _ => '?',
-                    }, pv: (float)o.PassiveVal, trig: PassiveTriggers(csx, o))).ToList();
-                    foreach (var f in live)
+                        foreach (var kv in _sureHits)
+                            if (kv.Value.hits.Count > kv.Value.orbN) { hasNonOrbSure = true; break; }
+                    }
+                    if (hasOrbs || hasNonOrbSure)
                     {
-                        if ((skip?.Contains(f) ?? false) || !_sureHits.TryGetValue(f, out var sh)) continue;
-                        var hits = new List<float>();
-                        foreach (var o in orbsNow)
-                            for (int t = 0; t < o.trig; t++)
-                            {
-                                if (o.k == 'L' && live.Count == 1) hits.Add(o.pv);
-                                else if (o.k == 'G' && o.pv - t > 0) hits.Add(o.pv - t);
-                            }
-                        hits.AddRange(sh.hits.Skip(sh.orbN));
-                        if (hits.Count == 0) continue;
-                        float lost = hl?.GetValueOrDefault(f) ?? 0, blk2 = lost > 0 ? 0 : f.Block, more = 0;
-                        foreach (var v in hits)
+                        var hittableNow = Hittable(csx);
+                        var live = new List<Creature>(hittableNow.Count);
+                        for (int hi = 0; hi < hittableNow.Count; hi++)
                         {
-                            float sd = v, b2 = Math.Min(blk2, sd); blk2 -= b2; sd -= b2;
-                            if (sd <= 0) continue;
-                            try { sd = (float)MegaCrit.Sts2.Core.Hooks.Hook.ModifyHpLost(RunSession.State, csx, f, (decimal)sd, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered, me.Creature, null, MegaCrit.Sts2.Core.Entities.Creatures.DamagePreviewTiming.None, MegaCrit.Sts2.Core.Hooks.HpLossHookPhase.All, out _); } catch { }
-                            more += MathF.Floor(Math.Max(0, sd));
+                            var f = hittableNow[hi];
+                            if (f.IsAlive && !(killed != null && killed.Contains(f))) live.Add(f);
                         }
-                        if (Math.Min(lost + more, ShellLeft(f)) >= f.CurrentHp) (skip = skip == null ? new List<Creature>() : skip.ToList()).Add(f);
+                        List<(char k, float pv, int trig)>? orbsNow = _orbAfter;
+                        if (orbsNow == null && orbsRaw.Count > 0)
+                        {
+                            orbsNow = new List<(char k, float pv, int trig)>(orbsRaw.Count);
+                            for (int oi = 0; oi < orbsRaw.Count; oi++)
+                            {
+                                var o = orbsRaw[oi];
+                                char k = o switch
+                                {
+                                    MegaCrit.Sts2.Core.Models.Orbs.LightningOrb => 'L',
+                                    MegaCrit.Sts2.Core.Models.Orbs.GlassOrb => 'G',
+                                    _ => '?',
+                                };
+                                orbsNow.Add((k, (float)o.PassiveVal, PassiveTriggers(csx, o)));
+                            }
+                        }
+                        foreach (var f in live)
+                        {
+                            if ((skip?.Contains(f) ?? false) || !_sureHits.TryGetValue(f, out var sh)) continue;
+                            var hits = new List<float>();
+                            if (orbsNow != null)
+                                foreach (var o in orbsNow)
+                                    for (int t = 0; t < o.trig; t++)
+                                    {
+                                        if (o.k == 'L' && live.Count == 1) hits.Add(o.pv);
+                                        else if (o.k == 'G' && o.pv - t > 0) hits.Add(o.pv - t);
+                                    }
+                            for (int si = sh.orbN; si < sh.hits.Count; si++) hits.Add(sh.hits[si]);
+                            if (hits.Count == 0) continue;
+                            float lost = hl?.GetValueOrDefault(f) ?? 0, blk2 = lost > 0 ? 0 : f.Block, more = 0;
+                            foreach (var v in hits)
+                            {
+                                float sd = v, b2 = Math.Min(blk2, sd); blk2 -= b2; sd -= b2;
+                                if (sd <= 0) continue;
+                                try { sd = (float)MegaCrit.Sts2.Core.Hooks.Hook.ModifyHpLost(RunSession.State, csx, f, (decimal)sd, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered, me.Creature, null, MegaCrit.Sts2.Core.Entities.Creatures.DamagePreviewTiming.None, MegaCrit.Sts2.Core.Hooks.HpLossHookPhase.All, out _); } catch { }
+                                more += MathF.Floor(Math.Max(0, sd));
+                            }
+                            if (Math.Min(lost + more, ShellLeft(f)) >= f.CurrentHp) (skip = skip == null ? new List<Creature>() : skip.ToList()).Add(f);
+                        }
                     }
                 }
                 // v0.113.0 修正第四轮（F113，见 Riders113）：敌人对这一步的反应。荆棘反伤、球首的通电进当场挨的伤害（handEx）；

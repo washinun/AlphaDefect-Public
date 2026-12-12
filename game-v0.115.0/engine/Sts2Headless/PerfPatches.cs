@@ -19,7 +19,7 @@ public static class PerfPatches
 {
     sealed class Cache
     {
-        public Creature[] Allies = Array.Empty<Creature>(), Enemies = Array.Empty<Creature>();
+        public int AlliesVer = -1, EnemiesVer = -1;
         public IReadOnlyList<Creature>? Creatures, PlayerCreatures;
         public IReadOnlyList<Player>? Players;
     }
@@ -50,15 +50,17 @@ public static class PerfPatches
         else { c = Caches.GetOrCreateValue(cs); _lastCs = cs; _lastCache = c; }
         var allies = AlliesRef(cs);
         var enemies = EnemiesRef(cs);
-        if (c.Creatures == null || !Same(c.Allies, allies) || !Same(c.Enemies, enemies))
+        int av = HookListenerPool.ListVer(allies);
+        int ev = HookListenerPool.ListVer(enemies);
+        if (c.Creatures == null || c.AlliesVer != av || c.EnemiesVer != ev)
         {
-            c.Allies = allies.ToArray();
-            c.Enemies = enemies.ToArray();
-            var all = new List<Creature>(c.Allies.Length + c.Enemies.Length);
-            all.AddRange(c.Allies);
-            all.AddRange(c.Enemies);
-            var pcs = new List<Creature>(c.Allies.Length);
-            var pls = new List<Player>(c.Allies.Length);
+            c.AlliesVer = av;
+            c.EnemiesVer = ev;
+            var all = new List<Creature>(allies.Count + enemies.Count);
+            all.AddRange(allies);
+            all.AddRange(enemies);
+            var pcs = new List<Creature>(allies.Count);
+            var pls = new List<Player>(allies.Count);
             for (int i = 0; i < all.Count; i++)
                 if (all[i].IsPlayer) { pcs.Add(all[i]); pls.Add(all[i].Player!); }
             c.Creatures = all;
@@ -68,102 +70,234 @@ public static class PerfPatches
         return c;
     }
 
-    static bool Same(Creature[] snapshot, List<Creature> current)
-    {
-        if (snapshot.Length != current.Count) return false;
-        for (int i = 0; i < snapshot.Length; i++)
-            if (!ReferenceEquals(snapshot[i], current[i])) return false;
-        return true;
-    }
-
     static bool CreaturesPrefix(CombatState __instance, ref IReadOnlyList<Creature> __result) { __result = Valid(__instance).Creatures!; return false; }
     static bool PlayerCreaturesPrefix(CombatState __instance, ref IReadOnlyList<Creature> __result) { __result = Valid(__instance).PlayerCreatures!; return false; }
     static bool PlayersPrefix(CombatState __instance, ref IReadOnlyList<Player> __result) { __result = Valid(__instance).Players!; return false; }
 }
 
 /// <summary>
-/// Clean-room freeze cache and virtual-override dispatch filter for CombatState.IterateHookListeners and
+/// Clean-room listener cache and virtual-override dispatch filter for CombatState.IterateHookListeners and
 /// RunState.IterateHookListeners.
-/// Does not restate any game method: wraps IterateHookListeners and Hook.* via Harmony Prefix/Postfix/Finalizer,
-/// caching frozen listener lists per FrozenEpoch and skipping AbstractModel instances whose runtime type does
-/// not override any of the AbstractModel hook virtual methods called by the active Hook.* method (discovered
-/// automatically from IL metadata at startup).
+/// Does not restate any game method: wraps IterateHookListeners and Hook.* via Harmony Prefix/Postfix/Finalizer.
+/// - During Observation.Frozen (encode/decision): caches listener arrays per FrozenEpoch.
+/// - During step (non-frozen): validates an O(1) structural version stamp across combat/run List&lt;T&gt;._version
+///   counters and mutation generation, reusing immutable AbstractModel[] filtered arrays across consecutive
+///   hook calls with zero risk of re-entrant collection modification.
 /// ThreadStatic caches are automatically skipped by ClonePolicy.SkipStatic.
 /// </summary>
 public static class HookListenerPool
 {
     public static bool Enabled = true;
     public static bool FreezeEnabled = true;
+    public static bool StepCacheEnabled = true;
     public static bool FilterEnabled = true;
     public static bool Installed { get; private set; }
 
-    const int MaxHooks = 128;
+    const int MaxHooks = 256;
 
-    sealed class CombatSlot
+    static class ListStamp<T>
     {
-        public int Epoch = -1;
-        public object? Instance;
-        public readonly List<AbstractModel> Items = new(128);
-        public readonly List<AbstractModel>[] Filtered = new List<AbstractModel>[MaxHooks];
-        public readonly int[] FilteredEpoch = new int[MaxHooks];
-        public bool Building;
+        static readonly AccessTools.FieldRef<List<T>, int> ListVer = AccessTools.FieldRefAccess<List<T>, int>("_version");
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int Version(List<T> l) => ListVer(l);
+        static readonly AccessTools.FieldRef<System.Collections.ObjectModel.ReadOnlyCollection<T>, IList<T>>? RocListRef = MakeRocRef();
 
-        public CombatSlot() { Array.Fill(FilteredEpoch, -1); }
-
-        public IEnumerable<AbstractModel> GetFiltered(int hookId, int ep)
+        static AccessTools.FieldRef<System.Collections.ObjectModel.ReadOnlyCollection<T>, IList<T>>? MakeRocRef()
         {
-            if (FilteredEpoch[hookId] == ep)
+            var t = typeof(System.Collections.ObjectModel.ReadOnlyCollection<T>);
+            if (t.GetField("list", BindingFlags.NonPublic | BindingFlags.Instance) != null)
+                return AccessTools.FieldRefAccess<System.Collections.ObjectModel.ReadOnlyCollection<T>, IList<T>>("list");
+            if (t.GetField("_list", BindingFlags.NonPublic | BindingFlags.Instance) != null)
+                return AccessTools.FieldRefAccess<System.Collections.ObjectModel.ReadOnlyCollection<T>, IList<T>>("_list");
+            return null;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool TryVersion(IReadOnlyList<T>? xs, out int ver)
+        {
+            if (xs is List<T> l) { ver = ListVer(l); return true; }
+            if (xs is T[] arr)
             {
-                var cached = Filtered[hookId];
-                return cached.Count == 0 ? Array.Empty<AbstractModel>() : cached;
+                int h = arr.Length;
+                for (int i = 0; i < arr.Length; i++) h = unchecked(h * 31 + RuntimeHelpers.GetHashCode(arr[i]));
+                ver = h;
+                return true;
             }
-            var dst = Filtered[hookId] ??= new List<AbstractModel>(8);
-            dst.Clear();
-            var src = Items;
-            for (int i = 0; i < src.Count; i++)
+            if (xs is System.Collections.ObjectModel.ReadOnlyCollection<T> r && RocListRef != null)
             {
-                var m = src[i];
-                if (HookDispatchFilter.Matches(m, hookId)) dst.Add(m);
+                var inner = RocListRef(r);
+                if (inner is List<T> rl) { ver = ListVer(rl); return true; }
+                if (inner is T[] rarr)
+                {
+                    int h = rarr.Length;
+                    for (int i = 0; i < rarr.Length; i++) h = unchecked(h * 31 + RuntimeHelpers.GetHashCode(rarr[i]));
+                    ver = h;
+                    return true;
+                }
             }
-            FilteredEpoch[hookId] = ep;
-            return dst.Count == 0 ? Array.Empty<AbstractModel>() : dst;
+            ver = 0;
+            return false;
         }
     }
 
-    sealed class RunSlot
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int ListVer(List<Creature> l) => ListStamp<Creature>.Version(l);
+
+    static readonly AccessTools.FieldRef<CombatState, List<Creature>> AlliesRef = AccessTools.FieldRefAccess<CombatState, List<Creature>>("_allies");
+    static readonly AccessTools.FieldRef<CombatState, List<Creature>> EnemiesRef = AccessTools.FieldRefAccess<CombatState, List<Creature>>("_enemies");
+
+    // Global counter bumped on rare in-place model mutations that don't change List._version (card enchantment/affliction, etc.)
+    [ThreadStatic] internal static int StepMutationGen;
+    internal static void BumpStepMutation() => StepMutationGen++;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static ulong Mix(ulong h, ulong v) => unchecked((h ^ v) * 0x100000001B3UL);
+
+    static bool TryCombatStamp(CombatState cs, out ulong stamp)
     {
-        public int Epoch = -1;
+        ulong h = 0xCBF29CE484222325UL;
+        h = Mix(h, (uint)StepMutationGen);
+        var cm = CombatManager.Instance;
+        h = Mix(h, cm.IsInProgress ? 1UL : 0UL);
+        var allies = AlliesRef(cs);
+        var enemies = EnemiesRef(cs);
+        h = Mix(h, (uint)ListStamp<Creature>.Version(allies));
+        h = Mix(h, (uint)ListStamp<Creature>.Version(enemies));
+        for (int i = 0; i < allies.Count; i++)
+        {
+            var c = allies[i];
+            if (!ListStamp<PowerModel>.TryVersion(c.Powers, out int pv)) { stamp = 0; return false; }
+            h = Mix(h, (uint)pv);
+            h = Mix(h, (c.IsAlive ? 1UL : 0UL) | (c.IsDead ? 2UL : 0UL) | (c.CurrentHp <= 0 ? 4UL : 0UL) | (c.IsPlayer ? 8UL : 0UL));
+            if (c.Player is { } p)
+            {
+                if (!MixPlayer(p, ref h)) { stamp = 0; return false; }
+            }
+        }
+        for (int i = 0; i < enemies.Count; i++)
+        {
+            var c = enemies[i];
+            if (!ListStamp<PowerModel>.TryVersion(c.Powers, out int pv)) { stamp = 0; return false; }
+            h = Mix(h, (uint)pv);
+            h = Mix(h, (c.IsAlive ? 1UL : 0UL) | (c.IsDead ? 2UL : 0UL) | (c.CurrentHp <= 0 ? 4UL : 0UL));
+        }
+        if (cs.Modifiers is { Count: > 0 } cmods)
+        {
+            if (!ListStamp<ModifierModel>.TryVersion(cmods, out int mv)) { stamp = 0; return false; }
+            h = Mix(h, (uint)mv);
+        }
+        stamp = h;
+        return true;
+    }
+
+    static bool MixPlayer(Player p, ref ulong h)
+    {
+        h = Mix(h, p.IsActiveForHooks ? 1UL : 0UL);
+        if (!ListStamp<RelicModel>.TryVersion(p.Relics, out int rv)) return false;
+        h = Mix(h, (uint)rv);
+        var pots = p.PotionSlots;
+        if (ListStamp<PotionModel?>.TryVersion(pots, out int ptv)) h = Mix(h, (uint)ptv);
+        else
+        {
+            h = Mix(h, (uint)pots.Count);
+            for (int i = 0; i < pots.Count; i++) h = Mix(h, (uint)RuntimeHelpers.GetHashCode(pots[i]));
+        }
+        h = Mix(h, (uint)RuntimeHelpers.GetHashCode(p.PlayerCombatState));
+        if (p.PlayerCombatState is { } pcs)
+        {
+            var piles = pcs.AllPiles;
+            for (int i = 0; i < piles.Count; i++)
+            {
+                if (!ListStamp<CardModel>.TryVersion(piles[i].Cards, out int cv)) return false;
+                h = Mix(h, (uint)cv);
+            }
+            if (!ListStamp<OrbModel>.TryVersion(pcs.OrbQueue.Orbs, out int ov)) return false;
+            h = Mix(h, (uint)ov);
+        }
+        return true;
+    }
+
+    static bool TryRunStamp(RunState rs, CombatState? cs, out ulong stamp)
+    {
+        ulong h = 0x84222325CBF29CE4UL;
+        h = Mix(h, (uint)StepMutationGen);
+        h = Mix(h, (uint)RuntimeHelpers.GetHashCode(rs.CurrentRoom));
+        h = Mix(h, (uint)RuntimeHelpers.GetHashCode(rs.Act));
+        if (rs.Modifiers is { Count: > 0 } rmods)
+        {
+            if (!ListStamp<ModifierModel>.TryVersion(rmods, out int mv)) { stamp = 0; return false; }
+            h = Mix(h, (uint)mv);
+        }
+        if (cs != null)
+        {
+            if (!TryCombatStamp(cs, out ulong csStamp)) { stamp = 0; return false; }
+            h = Mix(h, csStamp);
+        }
+        else
+        {
+            var players = rs.Players;
+            h = Mix(h, (uint)players.Count);
+            for (int i = 0; i < players.Count; i++)
+            {
+                var p = players[i];
+                if (!MixPlayer(p, ref h)) { stamp = 0; return false; }
+                if (!ListStamp<CardModel>.TryVersion(p.Deck.Cards, out int dv)) { stamp = 0; return false; }
+                h = Mix(h, (uint)dv);
+            }
+        }
+        stamp = h;
+        return true;
+    }
+
+    sealed class ListenerSlot
+    {
+        public int FrozenEpoch = -1;
+        public ulong StepStamp;
+        public bool HasStepStamp;
+        public int CacheEpoch;
         public object? Instance;
         public object? Arg;
-        public readonly List<AbstractModel> Items = new(128);
-        public readonly List<AbstractModel>[] Filtered = new List<AbstractModel>[MaxHooks];
+        public AbstractModel[] Items = Array.Empty<AbstractModel>();
+        public readonly AbstractModel[][] Filtered = new AbstractModel[MaxHooks][];
         public readonly int[] FilteredEpoch = new int[MaxHooks];
+        public readonly List<AbstractModel> Scratch = new(128);
         public bool Building;
 
-        public RunSlot() { Array.Fill(FilteredEpoch, -1); }
+        public ListenerSlot() { Array.Fill(FilteredEpoch, -1); }
 
-        public IEnumerable<AbstractModel> GetFiltered(int hookId, int ep)
+        [ThreadStatic] static AbstractModel[]? _filterScratch;
+
+        public AbstractModel[] GetFiltered(int hookId)
         {
-            if (FilteredEpoch[hookId] == ep)
-            {
-                var cached = Filtered[hookId];
-                return cached.Count == 0 ? Array.Empty<AbstractModel>() : cached;
-            }
-            var dst = Filtered[hookId] ??= new List<AbstractModel>(8);
-            dst.Clear();
+            int ep = CacheEpoch;
+            if (FilteredEpoch[hookId] == ep) return Filtered[hookId];
             var src = Items;
-            for (int i = 0; i < src.Count; i++)
+            int n = src.Length;
+            var buf = _filterScratch;
+            if (buf == null || buf.Length < n) _filterScratch = buf = new AbstractModel[Math.Max(256, n)];
+            int count = 0;
+            for (int i = 0; i < n; i++)
             {
-                var m = src[i];
-                if (HookDispatchFilter.Matches(m, hookId)) dst.Add(m);
+                var item = src[i];
+                if (HookDispatchFilter.Matches(item, hookId)) buf[count++] = item;
             }
+            AbstractModel[] arr;
+            if (count == 0) arr = Array.Empty<AbstractModel>();
+            else
+            {
+                arr = new AbstractModel[count];
+                Array.Copy(buf, arr, count);
+            }
+            Filtered[hookId] = arr;
             FilteredEpoch[hookId] = ep;
-            return dst.Count == 0 ? Array.Empty<AbstractModel>() : dst;
+            return arr;
         }
     }
 
-    [ThreadStatic] static CombatSlot? _combat;
-    [ThreadStatic] static RunSlot? _run;
+    [ThreadStatic] static ListenerSlot? _combat;
+    [ThreadStatic] static ListenerSlot? _run;
+    static MethodInfo? _combatIterOrig;
+    static MethodInfo? _runIterOrig;
 
     internal static void Install(Harmony h)
     {
@@ -171,88 +305,158 @@ public static class HookListenerPool
         var rm = GameCompat.Method(typeof(RunState), "IterateHookListeners", "整局钩子监听者缓存（提速）", new[] { typeof(CombatState) })
             ?? GameCompat.Method(typeof(RunState), "IterateHookListeners", "整局钩子监听者缓存（提速）", new[] { typeof(ICombatState) });
         if (cm == null || rm == null) return;
+        _combatIterOrig = cm;
+        _runIterOrig = rm;
         GameCompat.Patch(h, cm, "CombatState.IterateHookListeners",
             prefix: GameCompat.Own(typeof(HookListenerPool), nameof(CombatPre)),
             postfix: GameCompat.Own(typeof(HookListenerPool), nameof(CombatPost)));
         GameCompat.Patch(h, rm, "RunState.IterateHookListeners",
             prefix: GameCompat.Own(typeof(HookListenerPool), nameof(RunPre)),
             postfix: GameCompat.Own(typeof(HookListenerPool), nameof(RunPost)));
+        if (Environment.GetEnvironmentVariable("STS2_NO_STEP_CACHE") != null) StepCacheEnabled = false;
+        if (StepCacheEnabled) InstallMutationBumps(h);
         if (Environment.GetEnvironmentVariable("STS2_NO_HOOK_FILTER") == null)
             HookDispatchFilter.Install(h, cm, rm);
         Installed = true;
     }
 
-    static bool CombatPre(CombatState __instance, ref IEnumerable<AbstractModel> __result, out bool __state)
+    static void InstallMutationBumps(Harmony h)
     {
-        __state = false;
-        if (!Enabled || !FreezeEnabled || !Observation.Frozen) return true;
-        var slot = _combat ??= new CombatSlot();
-        if (slot.Building) return true;
-        int ep = Observation.FrozenEpoch;
-        if (slot.Epoch == ep && ReferenceEquals(slot.Instance, __instance))
+        var bump = new HarmonyMethod(typeof(HookListenerPool).GetMethod(nameof(BumpStepMutation), BindingFlags.NonPublic | BindingFlags.Static)!);
+        void PatchAll(Type t, params string[] names)
         {
-            int hookId = FilterEnabled ? HookDispatchFilter.ActiveHookSlot - 1 : -1;
-            __result = hookId >= 0 ? slot.GetFiltered(hookId, ep) : slot.Items;
-            return false;
+            foreach (var n in names)
+                foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                    if (m.Name == n && !m.IsAbstract && !m.ContainsGenericParameters)
+                        h.Patch(m, postfix: bump);
         }
-        __state = true;
+        // In-place card enchantment/affliction and relic state mutations that don't change List._version
+        PatchAll(typeof(CardModel), "EnchantInternal", "ClearEnchantmentInternal", "AfflictInternal", "ClearAfflictionInternal");
+        PatchAll(typeof(RelicModel), "set_Status", "set_IsMelted", "Melt");
+    }
+
+    struct CallState
+    {
+        public bool BuildFrozen;
+        public bool BuildStep;
+        public ulong Stamp;
+    }
+
+    static bool CombatPre(CombatState __instance, ref IEnumerable<AbstractModel> __result, out CallState __state)
+    {
+        __state = default;
+        if (!Enabled) return true;
+        var slot = _combat ??= new ListenerSlot();
+        if (slot.Building) return true;
+        int hookId = FilterEnabled ? HookDispatchFilter.ActiveHookSlot - 1 : -1;
+        if (FreezeEnabled && Observation.Frozen)
+        {
+            int ep = Observation.FrozenEpoch;
+            if (slot.FrozenEpoch == ep && ReferenceEquals(slot.Instance, __instance))
+            {
+                __result = hookId >= 0 ? slot.GetFiltered(hookId) : slot.Items;
+                return false;
+            }
+            __state.BuildFrozen = true;
+            return true;
+        }
+        if (StepCacheEnabled && TryCombatStamp(__instance, out ulong stamp))
+        {
+            if (slot.HasStepStamp && slot.StepStamp == stamp && ReferenceEquals(slot.Instance, __instance))
+            {
+                __result = hookId >= 0 ? slot.GetFiltered(hookId) : slot.Items;
+                return false;
+            }
+            __state.BuildStep = true;
+            __state.Stamp = stamp;
+            return true;
+        }
         return true;
     }
 
-    static void CombatPost(CombatState __instance, ref IEnumerable<AbstractModel> __result, bool __state)
+    static void CombatPost(CombatState __instance, ref IEnumerable<AbstractModel> __result, CallState __state)
     {
-        if (!__state || !Enabled || !FreezeEnabled || !Observation.Frozen || __result == null) return;
-        var slot = _combat ??= new CombatSlot();
+        if (__result == null || !Enabled) return;
+        if (!__state.BuildFrozen && !__state.BuildStep) return;
+        var slot = _combat ??= new ListenerSlot();
         if (slot.Building) return;
         slot.Building = true;
         try
         {
-            slot.Epoch = -1;
-            slot.Items.Clear();
-            foreach (var item in __result) slot.Items.Add(item);
+            slot.FrozenEpoch = -1;
+            slot.HasStepStamp = false;
+            slot.Scratch.Clear();
+            int savedSlot = HookDispatchFilter.ActiveHookSlot;
+            HookDispatchFilter.ActiveHookSlot = 0;
+            try { foreach (var item in __result) slot.Scratch.Add(item); }
+            finally { HookDispatchFilter.ActiveHookSlot = savedSlot; }
+            slot.Items = slot.Scratch.Count == 0 ? Array.Empty<AbstractModel>() : slot.Scratch.ToArray();
             slot.Instance = __instance;
-            int ep = Observation.FrozenEpoch;
-            slot.Epoch = ep;
+            slot.CacheEpoch++;
+            if (__state.BuildFrozen && Observation.Frozen) slot.FrozenEpoch = Observation.FrozenEpoch;
+            else if (__state.BuildStep) { slot.StepStamp = __state.Stamp; slot.HasStepStamp = true; }
             int hookId = FilterEnabled ? HookDispatchFilter.ActiveHookSlot - 1 : -1;
-            __result = hookId >= 0 ? slot.GetFiltered(hookId, ep) : slot.Items;
+            __result = hookId >= 0 ? slot.GetFiltered(hookId) : slot.Items;
         }
         finally { slot.Building = false; }
     }
 
-    static bool RunPre(RunState __instance, object? __0, ref IEnumerable<AbstractModel> __result, out bool __state)
+    static bool RunPre(RunState __instance, object? __0, ref IEnumerable<AbstractModel> __result, out CallState __state)
     {
-        __state = false;
-        if (!Enabled || !FreezeEnabled || !Observation.Frozen) return true;
-        var slot = _run ??= new RunSlot();
+        __state = default;
+        if (!Enabled) return true;
+        var slot = _run ??= new ListenerSlot();
         if (slot.Building) return true;
-        int ep = Observation.FrozenEpoch;
-        if (slot.Epoch == ep && ReferenceEquals(slot.Instance, __instance) && ReferenceEquals(slot.Arg, __0))
+        int hookId = FilterEnabled ? HookDispatchFilter.ActiveHookSlot - 1 : -1;
+        if (FreezeEnabled && Observation.Frozen)
         {
-            int hookId = FilterEnabled ? HookDispatchFilter.ActiveHookSlot - 1 : -1;
-            __result = hookId >= 0 ? slot.GetFiltered(hookId, ep) : slot.Items;
-            return false;
+            int ep = Observation.FrozenEpoch;
+            if (slot.FrozenEpoch == ep && ReferenceEquals(slot.Instance, __instance) && ReferenceEquals(slot.Arg, __0))
+            {
+                __result = hookId >= 0 ? slot.GetFiltered(hookId) : slot.Items;
+                return false;
+            }
+            __state.BuildFrozen = true;
+            return true;
         }
-        __state = true;
+        if (StepCacheEnabled && (__0 == null || __0 is CombatState) && TryRunStamp(__instance, __0 as CombatState, out ulong stamp))
+        {
+            if (slot.HasStepStamp && slot.StepStamp == stamp && ReferenceEquals(slot.Instance, __instance) && ReferenceEquals(slot.Arg, __0))
+            {
+                __result = hookId >= 0 ? slot.GetFiltered(hookId) : slot.Items;
+                return false;
+            }
+            __state.BuildStep = true;
+            __state.Stamp = stamp;
+            return true;
+        }
         return true;
     }
 
-    static void RunPost(RunState __instance, object? __0, ref IEnumerable<AbstractModel> __result, bool __state)
+    static void RunPost(RunState __instance, object? __0, ref IEnumerable<AbstractModel> __result, CallState __state)
     {
-        if (!__state || !Enabled || !FreezeEnabled || !Observation.Frozen || __result == null) return;
-        var slot = _run ??= new RunSlot();
+        if (__result == null || !Enabled) return;
+        if (!__state.BuildFrozen && !__state.BuildStep) return;
+        var slot = _run ??= new ListenerSlot();
         if (slot.Building) return;
         slot.Building = true;
         try
         {
-            slot.Epoch = -1;
-            slot.Items.Clear();
-            foreach (var item in __result) slot.Items.Add(item);
+            slot.FrozenEpoch = -1;
+            slot.HasStepStamp = false;
+            slot.Scratch.Clear();
+            int savedSlot = HookDispatchFilter.ActiveHookSlot;
+            HookDispatchFilter.ActiveHookSlot = 0;
+            try { foreach (var item in __result) slot.Scratch.Add(item); }
+            finally { HookDispatchFilter.ActiveHookSlot = savedSlot; }
+            slot.Items = slot.Scratch.Count == 0 ? Array.Empty<AbstractModel>() : slot.Scratch.ToArray();
             slot.Instance = __instance;
             slot.Arg = __0;
-            int ep = Observation.FrozenEpoch;
-            slot.Epoch = ep;
+            slot.CacheEpoch++;
+            if (__state.BuildFrozen && Observation.Frozen) slot.FrozenEpoch = Observation.FrozenEpoch;
+            else if (__state.BuildStep) { slot.StepStamp = __state.Stamp; slot.HasStepStamp = true; }
             int hookId = FilterEnabled ? HookDispatchFilter.ActiveHookSlot - 1 : -1;
-            __result = hookId >= 0 ? slot.GetFiltered(hookId, ep) : slot.Items;
+            __result = hookId >= 0 ? slot.GetFiltered(hookId) : slot.Items;
         }
         finally { slot.Building = false; }
     }
@@ -267,10 +471,24 @@ public static class HookListenerPool
 /// </summary>
 static class HookDispatchFilter
 {
-    const int MaxHooks = 128;
+    const int MaxHooks = 256;
+
+    readonly struct Mask256
+    {
+        public readonly ulong M0, M1, M2, M3;
+        public Mask256(ulong m0, ulong m1, ulong m2, ulong m3) { M0 = m0; M1 = m1; M2 = m2; M3 = m3; }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Has(int id) => (id >> 6) switch
+        {
+            0 => (M0 & (1UL << id)) != 0,
+            1 => (M1 & (1UL << (id - 64))) != 0,
+            2 => (M2 & (1UL << (id - 128))) != 0,
+            _ => (M3 & (1UL << (id - 192))) != 0,
+        };
+    }
 
     [ThreadStatic] internal static int ActiveHookSlot; // 0 = unfiltered, 1..MaxHooks = hookId + 1
-    [ThreadStatic] static Dictionary<Type, (ulong lo, ulong hi)>? _typeMasks;
+    [ThreadStatic] static Dictionary<Type, Mask256>? _typeMasks;
 
     static MethodInfo[][] _hookVirtuals = Array.Empty<MethodInfo[]>();
     static int _hookCount;
@@ -278,23 +496,23 @@ static class HookDispatchFilter
     struct Z { }
     struct O { }
 
-    static class SyncGate<B6, B5, B4, B3, B2, B1, B0>
+    static class Gate<B7, B6, B5, B4, B3, B2, B1, B0>
     {
         static readonly int Slot = 1 + (
-            (typeof(B6) == typeof(O) ? 64 : 0) | (typeof(B5) == typeof(O) ? 32 : 0) | (typeof(B4) == typeof(O) ? 16 : 0) |
-            (typeof(B3) == typeof(O) ? 8 : 0) | (typeof(B2) == typeof(O) ? 4 : 0) | (typeof(B1) == typeof(O) ? 2 : 0) |
-            (typeof(B0) == typeof(O) ? 1 : 0));
+            (typeof(B7) == typeof(O) ? 128 : 0) | (typeof(B6) == typeof(O) ? 64 : 0) |
+            (typeof(B5) == typeof(O) ? 32 : 0) | (typeof(B4) == typeof(O) ? 16 : 0) |
+            (typeof(B3) == typeof(O) ? 8 : 0) | (typeof(B2) == typeof(O) ? 4 : 0) |
+            (typeof(B1) == typeof(O) ? 2 : 0) | (typeof(B0) == typeof(O) ? 1 : 0));
 
         public static void Pre(out int __state)
         {
-            if (!Observation.Frozen) { __state = -1; return; }
             __state = ActiveHookSlot;
             ActiveHookSlot = Slot;
         }
 
         public static Exception? Final(Exception? __exception, int __state)
         {
-            if (__state >= 0) ActiveHookSlot = __state;
+            ActiveHookSlot = __state;
             return __exception;
         }
     }
@@ -303,19 +521,19 @@ static class HookDispatchFilter
     {
         public static void Pre(out int __state)
         {
-            if (!Observation.Frozen) { __state = -1; return; }
             __state = ActiveHookSlot;
             ActiveHookSlot = 0;
         }
 
         public static Exception? Final(Exception? __exception, int __state)
         {
-            if (__state >= 0) ActiveHookSlot = __state;
+            ActiveHookSlot = __state;
             return __exception;
         }
     }
 
-    static Type GateType(int id) => typeof(SyncGate<,,,,,,>).MakeGenericType(
+    static Type GateType(int id) => typeof(Gate<,,,,,,,>).MakeGenericType(
+        (id & 128) != 0 ? typeof(O) : typeof(Z),
         (id & 64) != 0 ? typeof(O) : typeof(Z),
         (id & 32) != 0 ? typeof(O) : typeof(Z),
         (id & 16) != 0 ? typeof(O) : typeof(Z),
@@ -328,18 +546,17 @@ static class HookDispatchFilter
     internal static bool Matches(AbstractModel model, int hookId)
     {
         var t = model.GetType();
-        var map = _typeMasks ??= new Dictionary<Type, (ulong, ulong)>(128);
+        var map = _typeMasks ??= new Dictionary<Type, Mask256>(128);
         if (!map.TryGetValue(t, out var mask))
         {
             mask = ComputeMask(t);
             map[t] = mask;
         }
-        return hookId < 64 ? (mask.lo & (1UL << hookId)) != 0 : (mask.hi & (1UL << (hookId - 64))) != 0;
+        return mask.Has(hookId);
     }
 
-    static (ulong lo, ulong hi) ComputeMask(Type t)
+    static Mask256 ComputeMask(Type t)
     {
-        // Build set of AbstractModel base virtual methods overridden anywhere on t (including intermediate base classes)
         var overridden = new HashSet<MethodInfo>();
         foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
         {
@@ -347,7 +564,7 @@ static class HookDispatchFilter
             var bd = m.GetBaseDefinition();
             if (bd.DeclaringType == typeof(AbstractModel)) overridden.Add(bd);
         }
-        ulong lo = 0, hi = 0;
+        ulong m0 = 0, m1 = 0, m2 = 0, m3 = 0;
         for (int i = 0; i < _hookCount; i++)
         {
             var vs = _hookVirtuals[i];
@@ -355,12 +572,18 @@ static class HookDispatchFilter
             {
                 if (overridden.Contains(vs[j]))
                 {
-                    if (i < 64) lo |= 1UL << i; else hi |= 1UL << (i - 64);
+                    switch (i >> 6)
+                    {
+                        case 0: m0 |= 1UL << i; break;
+                        case 1: m1 |= 1UL << (i - 64); break;
+                        case 2: m2 |= 1UL << (i - 128); break;
+                        default: m3 |= 1UL << (i - 192); break;
+                    }
                     break;
                 }
             }
         }
-        return (lo, hi);
+        return new Mask256(m0, m1, m2, m3);
     }
 
     internal static void Install(Harmony h, MethodInfo combatIter, MethodInfo runIter)
@@ -383,8 +606,10 @@ static class HookDispatchFilter
             if (hm.IsAbstract || hm.ContainsGenericParameters || hm.IsSpecialName) continue;
             var asmAttr = hm.GetCustomAttribute<AsyncStateMachineAttribute>();
             bool isAsync = asmAttr != null;
-            if (isAsync) continue; // Only patch synchronous read-only hooks (used during Observation.Frozen); leave async step hooks untouched
-            MethodBase? body = hm;
+            MethodBase? body = isAsync
+                ? asmAttr!.StateMachineType.GetMethod("MoveNext", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
+                : hm;
+            if (body == null) continue;
 
             var foundVirts = new HashSet<MethodInfo>();
             bool callsIter = false, unsafeCast = false;
@@ -430,13 +655,13 @@ static class HookDispatchFilter
                 var gt = GateType(id);
                 h.Patch(hm, prefix: new HarmonyMethod(gt.GetMethod("Pre")!), finalizer: new HarmonyMethod(gt.GetMethod("Final")!));
                 patchedFilter++;
-                if (diag) Console.Error.WriteLine($"[hook-filter] #{id,2} sync  Hook.{hm.Name} -> {string.Join(", ", arr.Select(v => v.Name))}");
+                if (diag) Console.Error.WriteLine($"[hook-filter] #{id,3} {(isAsync ? "async" : "sync ")} Hook.{hm.Name} -> {string.Join(", ", arr.Select(v => v.Name))}");
             }
             else
             {
                 h.Patch(hm, prefix: unfilteredPre, finalizer: unfilteredFinal);
                 patchedUnfiltered++;
-                if (diag) Console.Error.WriteLine($"[hook-filter] UNFILT sync  Hook.{hm.Name} (unsafe={unsafeCast}, virts={foundVirts.Count})");
+                if (diag) Console.Error.WriteLine($"[hook-filter] UNFILT {(isAsync ? "async" : "sync ")} Hook.{hm.Name} (unsafe={unsafeCast}, virts={foundVirts.Count})");
             }
         }
         _hookVirtuals = virtsList.ToArray();

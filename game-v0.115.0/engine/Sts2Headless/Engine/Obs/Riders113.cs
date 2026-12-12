@@ -109,14 +109,19 @@ public sealed partial class Observation
         {
             if (card.Type != CardType.Attack) return (0, null);
             var cs = me.Creature.CombatState!;
-            var hittable = Hittable(cs).ToList();
-            var targets = tgt != null && !tgt.IsPlayer ? new List<Creature> { tgt }
-                : card.TargetType == TargetType.AllEnemies ? hittable
-                : card.TargetType == TargetType.RandomEnemy && hittable.Count == 1 ? hittable : new List<Creature>();
-            foreach (var f in targets)
+            bool ostyHit29 = V29 && card.Tags.Contains(CardTag.OstyAttack);
+            bool isWhistle = V29 && card is MegaCrit.Sts2.Core.Models.Cards.Whistle;
+            bool previewed = false;
+            void CheckTarget(Creature f)
             {
+                int thorns = ostyHit29 ? 0 : f.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.ThornsPower>();
+                int flutter = f.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.FlutterPower>();
+                bool burrowed = f.Block > 0 && f.HasPower<MegaCrit.Sts2.Core.Models.Powers.BurrowedPower>();
+                bool whistle = isWhistle && ReferenceEquals(f, tgt);
+                if (thorns <= 0 && flutter <= 0 && !burrowed && !whistle) return;
+                previewed = true;
                 var (pd, _, hits) = Preview(card, f);
-                if (pd < 0) continue;
+                if (pd < 0) return;
                 int n = (int)hits * PlayCount(card, f), landed = 0, unblocked = 0;
                 float hp = f.CurrentHp, blk = f.Block;
                 for (int i = 0; i < n && hp > 0; i++)
@@ -125,22 +130,27 @@ public sealed partial class Observation
                     float d = pd, b = Math.Min(blk, d); blk -= b; d -= b;
                     if (d > 0) { unblocked++; hp -= d; }
                 }
-                int thorns = f.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.ThornsPower>();
-                // 格式 29（G41，R1-亡灵 N11）：奥斯提出手的牌，荆棘打的是攻击者奥斯提（宠物挨打先扣主人的格挡），这里只把被玩家现有格挡挡下的部分
-                // 记进当场挨的伤害（扣回合结束前的格挡），余下奥斯提掉的血在 Riders29 里记进 ostyEx（见 OstyThorns29）
-                bool ostyHit29 = V29 && card.Tags.Contains(CardTag.OstyAttack);
-                if (thorns > 0 && landed > 0 && !ostyHit29) th += landed * HitDmg(cs, me.Creature, f, thorns, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered | MegaCrit.Sts2.Core.ValueProps.ValueProp.SkipHurtAnim, null);
-                // 格式 29（G67）：口哨打完目标没死就眩晕它（Whistle.OnPlay：CreatureCmd.Stun），这回合不出手
-                if (V29 && hp > 0 && card is MegaCrit.Sts2.Core.Models.Cards.Whistle && ReferenceEquals(f, tgt)) { (stunned ??= new()).Add(f); continue; }
+                if (thorns > 0 && landed > 0) th += landed * HitDmg(cs, me.Creature, f, thorns, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered | MegaCrit.Sts2.Core.ValueProps.ValueProp.SkipHurtAnim, null);
+                if (whistle && hp > 0) { (stunned ??= new()).Add(f); return; }
                 if (hp > 0)
                 {
-                    int flutter = f.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.FlutterPower>();
                     if (flutter > 0 && unblocked >= flutter) (stunned ??= new()).Add(f);
-                    else if (f.Block > 0 && blk <= 0 && f.HasPower<MegaCrit.Sts2.Core.Models.Powers.BurrowedPower>()) (stunned ??= new()).Add(f);
+                    else if (burrowed && blk <= 0) (stunned ??= new()).Add(f);
                 }
             }
-            Preview(card, null);
-            if (V29 && card.Tags.Contains(CardTag.OstyAttack)) th += Math.Min(OstyThorns29(card, tgt, me), me.Creature.Block);
+            if (tgt != null && !tgt.IsPlayer) CheckTarget(tgt);
+            else if (card.TargetType == TargetType.AllEnemies)
+            {
+                var hittable = Hittable(cs);
+                for (int i = 0; i < hittable.Count; i++) CheckTarget(hittable[i]);
+            }
+            else if (card.TargetType == TargetType.RandomEnemy)
+            {
+                var hittable = Hittable(cs);
+                if (hittable.Count == 1) CheckTarget(hittable[0]);
+            }
+            if (previewed) Preview(card, null);
+            if (ostyHit29) th += Math.Min(OstyThorns29(card, tgt, me), me.Creature.Block);
         }
         catch { }
         return (th, stunned);

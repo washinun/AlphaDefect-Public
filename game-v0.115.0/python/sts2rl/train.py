@@ -1255,7 +1255,8 @@ def main(argv=None):
                     a, olp, A, R, W = b["ppo_a"], b["ppo_olp"], b["ppo_adv"], b["ppo_ret"], b["ppo_w"]
                     klp, keep = b["ppo_klp"], b["ppo_klw"]
                     with torch.autocast(device.type, dtype=torch.bfloat16, enabled=cfg.learner_bf16 and device.type == "cuda"):
-                        logits, v, _phi, ex = fwd(b)
+                        # 末尾极小残批（如 20–80 步）常触发 0/1 长度特化导致 35 秒重编译，直接走 eager（<10 ms，结果逐位一致）
+                        logits, v, _phi, ex = (fwd if len(idx) >= cfg.minibatch // 2 else net.forward_all)(b)
                     logits, v = logits.float(), v.float()
                     dist = torch.distributions.Categorical(logits=logits, validate_args=False)     # 参数校验会同步
                     lp = dist.log_prob(a); ratio = torch.exp(lp - olp)

@@ -79,6 +79,9 @@ public sealed partial class Observation
         public IReadOnlyList<Creature>? HittableEnemies;
         public readonly List<Creature> AliveFoes = new(8);
         public bool AliveFoesValid;
+        public readonly List<Creature> HittableFoes = new(8);
+        public bool HittableFoesValid;
+        public object? HittableFoesOf, HittableFoesMe;
         public readonly HashSet<ModelId> DeckIds = new();
         public readonly CombatHistorySummary History = new();
         /// <summary>大于 0 时停用（临时改了局面的时候，见文件头）。</summary>
@@ -90,6 +93,7 @@ public sealed partial class Observation
             HittableOf = null; HittableEnemies = null; Off = 0;
             MelodyOf = null; Melody[0] = Melody[1] = Melody[2] = null;
             FoesOf = null; FoesMe = null; AliveFoes.Clear(); AliveFoesValid = false;
+            HittableFoesOf = null; HittableFoesMe = null; HittableFoes.Clear(); HittableFoesValid = false;
             HistoryOf = null; HistoryMe = null;
             DeckIdsOf = null; DeckIds.Clear();
         }
@@ -277,6 +281,21 @@ public sealed partial class Observation
         foreach (var c in cs.Creatures)
             if (!c.IsPlayer && c.Side != mySide && c.IsAlive) list.Add(c);
         if (m != null) { m.FoesOf = cs; m.FoesMe = me; m.AliveFoesValid = true; }
+        return list;
+    }
+
+    /// <summary>本帧活着且可攻击的敌人列表（同 AliveFoesM.Where(IsHittableM)）。</summary>
+    static List<Creature> HittableFoesM(ICombatState cs, MegaCrit.Sts2.Core.Entities.Players.Player me)
+    {
+        var m = Memo;
+        if (m != null && m.HittableFoesValid && ReferenceEquals(m.HittableFoesOf, cs) && ReferenceEquals(m.HittableFoesMe, me))
+            return m.HittableFoes;
+        var foes = AliveFoesM(cs, me);
+        var list = m != null ? m.HittableFoes : new List<Creature>(foes.Count);
+        list.Clear();
+        for (int i = 0; i < foes.Count; i++)
+            if (IsHittableM(foes[i])) list.Add(foes[i]);
+        if (m != null) { m.HittableFoesOf = cs; m.HittableFoesMe = me; m.HittableFoesValid = true; }
         return list;
     }
 

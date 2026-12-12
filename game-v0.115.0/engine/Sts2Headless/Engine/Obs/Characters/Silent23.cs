@@ -35,23 +35,29 @@ public sealed partial class Observation
         {
             var cs = me.Creature.CombatState!;
             var pcs = me.PlayerCombatState!;
-            var foes = cs.Creatures.Where(c => !c.IsPlayer && c.Side != me.Creature.Side && c.IsAlive).ToList();
-            var hittable = foes.Where(c => Hittable(cs).Contains(c)).ToList();
+            var foes = AliveFoesM(cs, me);
+            var hittable = HittableFoesM(cs, me);
             var card = ch.A as CardModel;
             var pot = ch.A as PotionModel;
             var tgt = ch.B as Creature;
             int plays = card != null ? PlayCount(card, tgt) : 1;
-            var add = new Dictionary<Creature, decimal>();
-            var weak = new HashSet<Creature>();
-            var shrink = new HashSet<Creature>();      // F113 第四轮：甲虫汁的缩小（ShrinkPower：它的有力攻击 ×0.7）
-            var pois = new Dictionary<Creature, int>();
-            var art = foes.ToDictionary(f => f, f => f.GetPowerAmount<ArtifactPower>());
+            Dictionary<Creature, decimal>? add = null;
+            HashSet<Creature>? weak = null;
+            HashSet<Creature>? shrink = null;      // F113 第四轮：甲虫汁的缩小（ShrinkPower：它的有力攻击 ×0.7）
+            Dictionary<Creature, int>? pois = null;
+            Dictionary<Creature, int>? art = null;
             int accel = 0;
 
             // 给敌人上一次减益（数值为能力层数；萎靡的减力量为负数）
             void Debuff<T>(Creature f, decimal amount) where T : PowerModel
             {
-                if (amount == 0 || !art.ContainsKey(f) || !f.CanReceivePowers) return;
+                if (amount == 0 || !f.CanReceivePowers) return;
+                if (art == null)
+                {
+                    art = new Dictionary<Creature, int>(foes.Count);
+                    for (int fi = 0; fi < foes.Count; fi++) art[foes[fi]] = foes[fi].GetPowerAmount<ArtifactPower>();
+                }
+                if (!art.ContainsKey(f)) return;
                 if (art[f] > 0) { art[f]--; return; }
                 var pw = (PowerModel?)f.GetPower<T>() ?? ModelDb.Power<T>();
                 decimal got = MegaCrit.Sts2.Core.Hooks.Hook.ModifyPowerAmountGiven(cs, pw, me.Creature, amount, f, card, out _);
@@ -60,14 +66,14 @@ public sealed partial class Observation
                 if (got == 0) return;
                 switch (pw)
                 {
-                    case WeakPower: if (got > 0 && !f.HasPower<WeakPower>()) weak.Add(f); break;
-                    case StrengthPower: add[f] = add.GetValueOrDefault(f) + got; break;
-                    case PiercingWailPower: add[f] = add.GetValueOrDefault(f) - got; break;
-                    case ShacklingPotionPower when F113: add[f] = add.GetValueOrDefault(f) - got; break;      // 第四轮：束缚药水（临时减力量，敌方回合结束才恢复）
-                    case ShrinkPower when F113: if (got != 0) shrink.Add(f); break;
+                    case WeakPower: if (got > 0 && !f.HasPower<WeakPower>()) (weak ??= new()).Add(f); break;
+                    case StrengthPower: add ??= new(); add[f] = add.GetValueOrDefault(f) + got; break;
+                    case PiercingWailPower: add ??= new(); add[f] = add.GetValueOrDefault(f) - got; break;
+                    case ShacklingPotionPower when F113: add ??= new(); add[f] = add.GetValueOrDefault(f) - got; break;      // 第四轮：束缚药水（临时减力量，敌方回合结束才恢复）
+                    case ShrinkPower when F113: if (got != 0) (shrink ??= new()).Add(f); break;
                     // 第七轮（F113）：其余临时减力量（黑暗镣铐、弱化之触、凌虐、下砸、星灭等，TemporaryStrengthPower 的减益，敌方回合结束才恢复）
-                    case TemporaryStrengthPower when F113 && pw.Type == MegaCrit.Sts2.Core.Entities.Powers.PowerType.Debuff: add[f] = add.GetValueOrDefault(f) - got; break;
-                    case PoisonPower: pois[f] = pois.GetValueOrDefault(f) + (int)got; break;
+                    case TemporaryStrengthPower when F113 && pw.Type == MegaCrit.Sts2.Core.Entities.Powers.PowerType.Debuff: add ??= new(); add[f] = add.GetValueOrDefault(f) - got; break;
+                    case PoisonPower: pois ??= new(); pois[f] = pois.GetValueOrDefault(f) + (int)got; break;
                 }
             }
 
@@ -90,7 +96,7 @@ public sealed partial class Observation
                     case DeadlyPoison or Snakebite or PoisonedStab when tgt != null:
                         Debuff<PoisonPower>(tgt, card.DynamicVars.Poison.BaseValue); break;
                     case BubbleBubble when tgt != null:
-                        if (tgt.HasPower<PoisonPower>() || pois.GetValueOrDefault(tgt) > 0) Debuff<PoisonPower>(tgt, card.DynamicVars.Poison.BaseValue);
+                        if (tgt.HasPower<PoisonPower>() || (pois != null && pois.GetValueOrDefault(tgt) > 0)) Debuff<PoisonPower>(tgt, card.DynamicVars.Poison.BaseValue);
                         break;
                     case BouncingFlask when hittable.Count == 1:
                         for (int i = 0; i < card.DynamicVars.Repeat.IntValue; i++) Debuff<PoisonPower>(hittable[0], card.DynamicVars.Poison.BaseValue);
@@ -162,46 +168,74 @@ public sealed partial class Observation
             // 敌人因为这张牌涨的伤害
             if (card != null)
             {
-                decimal tainted = 0;
-                foreach (var f in foes)
+                bool isSkill = card.Type == CardType.Skill;
+                bool isTainted = card.Affliction is MegaCrit.Sts2.Core.Models.Afflictions.Tainted;
+                if (isSkill || isTainted)
                 {
-                    if (card.Type == CardType.Skill && f.GetPower<EnragePower>() is { } en) add[f] = add.GetValueOrDefault(f) + en.Amount * plays;
-                    if (card.Affliction is MegaCrit.Sts2.Core.Models.Afflictions.Tainted && f.GetPower<VitalSparkPower>() is { } vs) tainted += vs.Amount * plays;
+                    decimal tainted = 0;
+                    for (int fi = 0; fi < foes.Count; fi++)
+                    {
+                        var f = foes[fi];
+                        if (isSkill && f.GetPower<EnragePower>() is { } en) { add ??= new(); add[f] = add.GetValueOrDefault(f) + en.Amount * plays; }
+                        if (isTainted && f.GetPower<VitalSparkPower>() is { } vs) tainted += vs.Amount * plays;
+                    }
+                    if (tainted != 0)
+                    {
+                        add ??= new();
+                        for (int fi = 0; fi < foes.Count; fi++) add[foes[fi]] = add.GetValueOrDefault(foes[fi]) + tainted;
+                    }
                 }
-                if (tainted != 0) foreach (var f in foes) add[f] = add.GetValueOrDefault(f) + tainted;
             }
 
             // v0.113.0 修正（F113）：这张牌打完本回合三种旋律都有、指挥棒本回合还没触发时，给玩家挂指挥棒能力：到下回合开始受到的有力攻击 ×0.75
             // （ConductorsBaton.AfterCardPlayed：MelodiesThisTurn ≥ 3；ConductorsBatonPower 的 DamageDecrease），敌人这回合的每段攻击都乘
             decimal mult = 1m;
             if (F113 && card != null && !me.Creature.HasPower<ConductorsBatonPower>()
-                && me.Relics.FirstOrDefault(x => x is MegaCrit.Sts2.Core.Models.Relics.ConductorsBaton) is { } baton && !baton.IsMelted && !UsedThisTurn(baton)
                 && (PlayedWah(me) || card.Tags.Contains(CardTag.Wah))
                 && (PlayedCho(me) || card.Tags.Contains(CardTag.Cho))
                 && (PlayedKi(me) || card.Tags.Contains(CardTag.Ki)))
-                mult = ModelDb.Power<ConductorsBatonPower>().DynamicVars["DamageDecrease"].BaseValue;
-            Dictionary<Creature, FoeMod>? mod = null;
-            foreach (var f in foes)
             {
-                decimal a = add.GetValueOrDefault(f);
-                bool w = weak.Contains(f);
-                decimal fm = mult * (shrink.Contains(f) ? (100m - ModelDb.Power<ShrinkPower>().DynamicVars["DamageDecrease"].BaseValue) / 100m : 1m);
-                if (a != 0 || w || fm != 1m) (mod ??= new())[f] = new FoeMod(a, w, fm);
+                var rels = me.Relics;
+                for (int ri = 0; ri < rels.Count; ri++)
+                {
+                    if (rels[ri] is MegaCrit.Sts2.Core.Models.Relics.ConductorsBaton baton)
+                    {
+                        if (!baton.IsMelted && !UsedThisTurn(baton))
+                            mult = ModelDb.Power<ConductorsBatonPower>().DynamicVars["DamageDecrease"].BaseValue;
+                        break;
+                    }
+                }
+            }
+            Dictionary<Creature, FoeMod>? mod = null;
+            if (add != null || weak != null || shrink != null || mult != 1m)
+            {
+                for (int fi = 0; fi < foes.Count; fi++)
+                {
+                    var f = foes[fi];
+                    decimal a = add != null ? add.GetValueOrDefault(f) : 0m;
+                    bool w = weak != null && weak.Contains(f);
+                    decimal fm = mult * (shrink != null && shrink.Contains(f) ? (100m - ModelDb.Power<ShrinkPower>().DynamicVars["DamageDecrease"].BaseValue) / 100m : 1m);
+                    if (a != 0 || w || fm != 1m) (mod ??= new())[f] = new FoeMod(a, w, fm);
+                }
             }
 
             List<Creature>? pskip = null;
-            foreach (var f in foes)
+            if (pois != null || accel != 0 || hl.Count > 0 || pout.Count > 0)
             {
-                if (killed != null && killed.Contains(f)) continue;
-                int added = pois.GetValueOrDefault(f);
-                bool burst = pout.TryGetValue(f, out int left);
-                float lost = hl.GetValueOrDefault(f);
-                if (added == 0 && accel == 0 && lost <= 0 && !burst) continue;      // 毒、触媒、生命都没变：回合结束预演已经算过
-                int stacks = (burst ? left : f.GetPowerAmount<PoisonPower>()) + added;
-                if (stacks <= 0) continue;
-                float pn = PoisonNextWith(f, stacks, accel == 0 ? null : AccelOf(f) + accel);
-                float sure = _sureHp != null && _sureHp.TryGetValue(f, out var s) ? s : 0;
-                if (pn > 0 && pn >= f.CurrentHp - lost - sure) (pskip ??= new()).Add(f);
+                for (int fi = 0; fi < foes.Count; fi++)
+                {
+                    var f = foes[fi];
+                    if (killed != null && killed.Contains(f)) continue;
+                    int added = pois != null ? pois.GetValueOrDefault(f) : 0;
+                    bool burst = pout.TryGetValue(f, out int left);
+                    float lost = hl.GetValueOrDefault(f);
+                    if (added == 0 && accel == 0 && lost <= 0 && !burst) continue;      // 毒、触媒、生命都没变：回合结束预演已经算过
+                    int stacks = (burst ? left : f.GetPowerAmount<PoisonPower>()) + added;
+                    if (stacks <= 0) continue;
+                    float pn = PoisonNextWith(f, stacks, accel == 0 ? null : AccelOf(f) + accel);
+                    float sure = _sureHp != null && _sureHp.TryGetValue(f, out var s) ? s : 0;
+                    if (pn > 0 && pn >= f.CurrentHp - lost - sure) (pskip ??= new()).Add(f);
+                }
             }
             return (mod, pskip);
         }

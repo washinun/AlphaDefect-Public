@@ -214,9 +214,7 @@ public sealed partial class Observation
             var cs = me.Creature.CombatState!;
             var pcs = me.PlayerCombatState!;
             var foes = AliveFoesM(cs, me);
-            var hitAll = Hittable(cs);
-            var hittable = new List<Creature>(foes.Count);
-            for (int i = 0; i < foes.Count; i++) if (hitAll.Contains(foes[i])) hittable.Add(foes[i]);
+            var hittable = HittableFoesM(cs, me);
             var unpowered = MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered;
             var move = MegaCrit.Sts2.Core.ValueProps.ValueProp.Move;
             int plays = PlayCount(card, tgt);
@@ -237,48 +235,22 @@ public sealed partial class Observation
                 if (sad > 0) block += sad * AfterimageBlock(cs, me, well);
             }
 
-            // 自己的伤害（逐敌人的界面预览）
-            IReadOnlyList<Creature>? hitList = tgt != null ? new[] { tgt } : card.TargetType switch
-            {
-                TargetType.AllEnemies => hittable,
-                TargetType.RandomEnemy when foes.Count == 1 && IsHittableM(foes[0]) => foes,
-                _ => null,
-            };
-            Dictionary<Creature, (float pd, int hits)>? per = null;
-            Dictionary<Creature, float>? perX = null;      // 第五轮：重放时的单段伤害（瞄准、寂灭只加在第一次箭攻击上，见 PdNoAim）
-            if (hitList != null && hitList.Count > 0 && HasDamageVar(card))
-            {
-                per = new Dictionary<Creature, (float pd, int hits)>(hitList.Count);
-                perX = new Dictionary<Creature, float>(hitList.Count);
-                for (int i = 0; i < hitList.Count; i++)
-                {
-                    var f = hitList[i];
-                    var (pd, _, h) = Preview(card, f);
-                    if (pd < 0) { per.Clear(); perX.Clear(); break; }
-                    per[f] = (pd, (int)h);
-                    perX[f] = plays > 1 ? PdNoAim(card, f, pd) : pd;
-                }
-                Preview(card, null);
-            }
-            int shots = shoot ? Math.Min(plays, avail) : 0;
-            if (shoot && per != null && per.Count > 0 && per.Values.All(v => v.hits == 0)) shots = 0;      // 重复射击 X 为 0：整张牌不执行，不射箭
-            int explo = me.Creature.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.ExplosiveArrowsPower>();
-            int chord = tWah && !wah ? me.Creature.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.ViolentChordPower>() : 0;
-            bool rain = card is MegaCrit.Sts2.Core.Models.Cards.RainShot && tgt != null;
-            bool timber = card is MegaCrit.Sts2.Core.Models.Cards.Timber && tgt != null;
-            bool judge = card is MegaCrit.Sts2.Core.Models.Cards.Judgement && tgt != null;
-            var twine = me.Relics.FirstOrDefault(r => r is MegaCrit.Sts2.Core.Models.Relics.Twine && !r.IsMelted && r.Status != MegaCrit.Sts2.Core.Entities.Relics.RelicStatus.Disabled);
-
-            if (judge)
+            if (card is MegaCrit.Sts2.Core.Models.Cards.Judgement && tgt != null)
             {
                 // 审判：目标活着且当前生命 ≤ 阈值时直接把生命设为 0（Judgement.OnPlay，CreatureCmd.SetCurrentHp）
-                if (tgt!.IsAlive && tgt.CurrentHp <= card.DynamicVars["Threshold"].IntValue)
+                if (tgt.IsAlive && tgt.CurrentHp <= card.DynamicVars["Threshold"].IntValue)
                 {
                     c7 = 1; killed = new() { tgt };
                     if (hpOut != null) hpOut[tgt] = tgt.CurrentHp;
                 }
                 return (c4, c5, c6, c7, killed, block);
             }
+
+            int shots = shoot ? Math.Min(plays, avail) : 0;
+            int explo = shots > 0 ? me.Creature.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.ExplosiveArrowsPower>() : 0;
+            int chord = tWah && !wah ? me.Creature.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.ViolentChordPower>() : 0;
+            bool rain = card is MegaCrit.Sts2.Core.Models.Cards.RainShot && tgt != null;
+            bool timber = card is MegaCrit.Sts2.Core.Models.Cards.Timber && tgt != null;
 
             // 第五轮：这张牌自动打出的牌（啾 副歌、塔罗“愚者”“恶魔”、失落鲁特琴，见 AutoPlays），它们的伤害、格挡、能量与进手算进这一步
             var (apList, apHand, apGone) = AutoPlays(card, me);
@@ -291,6 +263,46 @@ public sealed partial class Observation
             else { _autoHand = apHand; _autoGone = apGone; }
             var ap = apList.Count > 0 ? AutoPlayEffect(apList, me, card) : default;
             if (apList.Count > 0) { block += ap.block; _autoGain = V29 ? (_autoGain.energy + ap.energy, _autoGain.cards + ap.cards) : (ap.energy, ap.cards); }
+
+            // 仅在可能产生附带伤害、重放瞄准衰减或自动打出伤害时才逐目标重算 per/perX
+            bool needPer = plays > 1 || (shots > 0 && (explo > 0 || rain)) || chord > 0 || timber
+                || (apList.Count > 0 && (ap.sure.Values.Any(l => l.Count > 0) || ap.exp.Values.Any(v => v > 0)));
+            Dictionary<Creature, (float pd, int hits)>? per = null;
+            Dictionary<Creature, float>? perX = null;      // 第五轮：重放时的单段伤害（瞄准、寂灭只加在第一次箭攻击上，见 PdNoAim）
+            if (needPer && HasDamageVar(card))
+            {
+                IReadOnlyList<Creature>? hitList = tgt != null ? null : card.TargetType switch
+                {
+                    TargetType.AllEnemies => hittable,
+                    TargetType.RandomEnemy when foes.Count == 1 && IsHittableM(foes[0]) => foes,
+                    _ => null,
+                };
+                if (tgt != null)
+                {
+                    var (pd, _, h) = Preview(card, tgt);
+                    if (pd >= 0)
+                    {
+                        per = new Dictionary<Creature, (float pd, int hits)>(1) { [tgt] = (pd, (int)h) };
+                        perX = new Dictionary<Creature, float>(1) { [tgt] = plays > 1 ? PdNoAim(card, tgt, pd) : pd };
+                    }
+                    Preview(card, null);
+                }
+                else if (hitList != null && hitList.Count > 0)
+                {
+                    per = new Dictionary<Creature, (float pd, int hits)>(hitList.Count);
+                    perX = new Dictionary<Creature, float>(hitList.Count);
+                    for (int i = 0; i < hitList.Count; i++)
+                    {
+                        var f = hitList[i];
+                        var (pd, _, h) = Preview(card, f);
+                        if (pd < 0) { per.Clear(); perX.Clear(); break; }
+                        per[f] = (pd, (int)h);
+                        perX[f] = plays > 1 ? PdNoAim(card, f, pd) : pd;
+                    }
+                    Preview(card, null);
+                }
+                if (shoot && per != null && per.Count > 0 && per.Values.All(v => v.hits == 0)) shots = 0;      // 重复射击 X 为 0：整张牌不执行，不射箭
+            }
             bool aimReplay = plays > 1 && per != null && per.Any(kv => perX![kv.Key] < kv.Value.pd);
             bool dmgRiders = (shots > 0 && (explo > 0 || rain || shots < plays)) || chord > 0 || timber
                 || aimReplay || (apList.Count > 0 && (ap.sure.Values.Any(l => l.Count > 0) || ap.exp.Values.Any(v => v > 0)));
@@ -367,11 +379,22 @@ public sealed partial class Observation
             }
 
             // 合股线：这一步拔出几支你的箭（第五轮：改用 ArrowsOut；v0.114.0 起寂灭不再摧毁箭，射出的每一支都照常扎穿、拔出）
-            if (twine != null && tgt != null)
+            if (tgt != null)
             {
-                var (dh, dd, _) = ArrowsOut(card, tgt, me, tgtDead);
-                int d = dh + dd;
-                if (d > 0) block += d * AfterimageBlock(cs, me, (int)twine.DynamicVars.Block.BaseValue);
+                RelicModel? twine = null;
+                var rels = me.Relics;
+                for (int ri = 0; ri < rels.Count; ri++)
+                {
+                    var r = rels[ri];
+                    if (r is MegaCrit.Sts2.Core.Models.Relics.Twine && !r.IsMelted && r.Status != MegaCrit.Sts2.Core.Entities.Relics.RelicStatus.Disabled)
+                    { twine = r; break; }
+                }
+                if (twine != null)
+                {
+                    var (dh, dd, _) = ArrowsOut(card, tgt, me, tgtDead);
+                    int d = dh + dd;
+                    if (d > 0) block += d * AfterimageBlock(cs, me, (int)twine.DynamicVars.Block.BaseValue);
+                }
             }
         }
         catch { }

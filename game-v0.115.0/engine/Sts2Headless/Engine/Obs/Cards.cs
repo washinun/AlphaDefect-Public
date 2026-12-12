@@ -243,6 +243,13 @@ public sealed partial class Observation
         return dv.ContainsKey("Damage") || dv.ContainsKey("CalculatedDamage") || (V22 && dv.ContainsKey("OstyDamage"));
     }
 
+    /// <summary>这张牌的 DynamicVars 里是否含有可能产生格挡预览（block >= 0）的数值项。</summary>
+    static bool HasBlockVar(CardModel c)
+    {
+        var dv = c.DynamicVars;
+        return dv.ContainsKey("Block") || dv.ContainsKey("CalculatedBlock");
+    }
+
     /// <summary>
     /// 游戏界面上的数值预览（CardModel.UpdateDynamicVarPreview，Normal 模式；有目标时按这个目标算，如易伤）：
     /// 返回单次伤害、格挡、段数（Repeat / CalculatedHits，可以为 0；没有这项为 1）；没有对应数值为 −1。只影响显示用的 PreviewValue，不改卡牌。

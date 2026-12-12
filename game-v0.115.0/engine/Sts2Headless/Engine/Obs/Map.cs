@@ -204,14 +204,22 @@ public sealed partial class Observation
             r.AllCovered[f] = elite && f == 0 || all < 0 ? -1 : all + (elite ? 1 : 0);
         }
         if (own >= 0) { r.Min[own]++; r.Max[own]++; }
-        int Nearest(Func<Route, int> get) { int best = -1; foreach (var ch in p.Children) { int v = get(memo[ch]); if (v >= 0 && (best < 0 || v < best)) best = v; } return best < 0 ? -1 : best + 1; }
-        r.ToRest = own == 4 ? 1 : Nearest(c => c.ToRest);
-        r.ToShop = own == 3 ? 1 : Nearest(c => c.ToShop);
+        int bestRest = -1, bestShop = -1, minElites = int.MaxValue, minFights = int.MaxValue;
+        foreach (var ch in p.Children)
+        {
+            var c = memo[ch];
+            if (c.ToRest >= 0 && (bestRest < 0 || c.ToRest < bestRest)) bestRest = c.ToRest;
+            if (c.ToShop >= 0 && (bestShop < 0 || c.ToShop < bestShop)) bestShop = c.ToShop;
+            if (c.ElitesToRest < minElites) minElites = c.ElitesToRest;
+            if (c.FightsToRest < minFights) minFights = c.FightsToRest;
+        }
+        r.ToRest = own == 4 ? 1 : bestRest < 0 ? -1 : bestRest + 1;
+        r.ToShop = own == 3 ? 1 : bestShop < 0 ? -1 : bestShop + 1;
         if (own == 4) { r.ElitesToRest = 0; r.FightsToRest = 0; }
         else
         {
-            r.ElitesToRest = p.Children.Min(ch => memo[ch].ElitesToRest) + (own == 1 ? 1 : 0);
-            r.FightsToRest = p.Children.Min(ch => memo[ch].FightsToRest) + (own is 0 or 1 ? 1 : 0);
+            r.ElitesToRest = minElites + (own == 1 ? 1 : 0);
+            r.FightsToRest = minFights + (own is 0 or 1 ? 1 : 0);
         }
         for (int e = 0; e < 4; e++) r.RestByElite[e] = -1;
         for (int e = 0; e < 4; e++)
