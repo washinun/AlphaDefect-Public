@@ -153,7 +153,7 @@ public sealed partial class Observation
         try
         {
             var pcs = me.PlayerCombatState!;
-            var foes = cs.Creatures.Where(c => !c.IsPlayer && c.Side != me.Creature.Side && c.IsAlive).ToList();
+            var foes = AliveFoesM(cs, me);
             // v0.113.0 修正（F113）：傻瓜回合末自动打出的牌（确定的才算，见 SimpletonPlays；它们不再留在手里）；瓦皮在格挡之前替玩家挨有力攻击（见 WuppyOf）
             var auto = F113 && me.Creature.GetPower<MegaCrit.Sts2.Core.Models.Powers.SimpletonPower>() is { } simp ? SimpletonPlays(pcs, simp.Amount) : new List<CardModel>();
             var wuppy = F113 ? WuppyOf(cs, me) : null;
@@ -174,20 +174,25 @@ public sealed partial class Observation
             static float Var(MegaCrit.Sts2.Core.Localization.DynamicVars.DynamicVarSet vars, string name) => vars.TryGetValue(name, out var v) ? (float)v.BaseValue : 0;
             float frost = 0;
             int juggN = 0;      // 格式 29（G12）：回合末每一次到账的格挡（> 0）各让势不可当打一次随机敌人，这里数次数
-            var orbs = pcs.OrbQueue.Orbs.ToList();
+            var orbsRaw = pcs.OrbQueue.Orbs;
+            var orbs = orbsRaw.Count > 0 ? orbsRaw.ToList() : null;
             // 版本 15 修正：每个球的被动按游戏实际的结算次数（OrbModel.TriggerPassive 经 Hook.ModifyOrbPassiveTriggerCount，镀金缆线让最前面的球多一次），
             // 每次分别结算：闪电每次随机打一个，玻璃每次打全体、打完基础值减 1，黑暗每次把被动值加进激发值（吞噬暗影激发时用）
-            var trig = orbs.ToDictionary(o => o, o => PassiveTriggers(cs, o));
-            foreach (var orb in orbs)
+            Dictionary<OrbModel, int>? trig = null;
+            if (orbs != null)
             {
-                float v = (float)orb.PassiveVal;
-                for (int t = 0; t < trig[orb]; t++)
-                    switch (orb)
-                    {
-                        case MegaCrit.Sts2.Core.Models.Orbs.LightningOrb: Spread(v); break;
-                        case MegaCrit.Sts2.Core.Models.Orbs.GlassOrb: if (v - t > 0) All(v - t); break;
-                        case MegaCrit.Sts2.Core.Models.Orbs.FrostOrb: frost += v; if (v > 0) juggN++; break;
-                    }
+                trig = orbs.ToDictionary(o => o, o => PassiveTriggers(cs, o));
+                foreach (var orb in orbs)
+                {
+                    float v = (float)orb.PassiveVal;
+                    for (int t = 0; t < trig[orb]; t++)
+                        switch (orb)
+                        {
+                            case MegaCrit.Sts2.Core.Models.Orbs.LightningOrb: Spread(v); break;
+                            case MegaCrit.Sts2.Core.Models.Orbs.GlassOrb: if (v - t > 0) All(v - t); break;
+                            case MegaCrit.Sts2.Core.Models.Orbs.FrostOrb: frost += v; if (v > 0) juggN++; break;
+                        }
+                }
             }
             var orbN = sureHits.ToDictionary(kv => kv.Key, kv => kv.Value.Count);      // 第七轮：每个敌人的确定被动里，前 orbN 段来自充能球
             // 版本 11 起：手牌里回合结束生效的牌（可格挡的伤害 selfDmg、不可格挡的失去生命 selfLoss），充能球以外的回合结束格挡 extra
@@ -217,7 +222,7 @@ public sealed partial class Observation
             }
             float handDmg = selfDmg, frostPassive = frost;     // 格挡盾判定用：手牌的可格挡自伤，吞噬暗影激发之前的冰霜格挡
             // 版本 12：能力（覆甲以外的为新加）
-            int frostOrbs = orbs.Count(o => o is MegaCrit.Sts2.Core.Models.Orbs.FrostOrb);
+            int frostOrbs = orbs != null ? orbs.Count(o => o is MegaCrit.Sts2.Core.Models.Orbs.FrostOrb) : 0;
             float thunder = 0, shadow = 0, tmpFocus = 0, shadowFocusDrop = 0;
             int buffer = 0; bool intangible = false;
             foreach (var pw in me.Creature.Powers)
@@ -249,23 +254,24 @@ public sealed partial class Observation
                 catch { }
             }
             // 吞噬暗影：被动结算之后从最后一个球起激发（黑暗的激发值先加上这回合的被动）
+            if (orbs != null && shadow > 0)
             for (int k = orbs.Count - 1, n = 0; k >= 0 && n < shadow; k--, n++)
             {
                 var orb = orbs[k];
                 switch (orb)
                 {
                     case MegaCrit.Sts2.Core.Models.Orbs.LightningOrb: Spread(Math.Max(0, (float)orb.EvokeVal - shadowFocusDrop) + thunder); break;
-                    case MegaCrit.Sts2.Core.Models.Orbs.GlassOrb: All(2 * Math.Max(0, (float)orb.PassiveVal - trig[orb])); break;     // 版本 15：被动结算后基础值少了，激发值为两倍
+                    case MegaCrit.Sts2.Core.Models.Orbs.GlassOrb: All(2 * Math.Max(0, (float)orb.PassiveVal - trig![orb])); break;     // 版本 15：被动结算后基础值少了，激发值为两倍
                     case MegaCrit.Sts2.Core.Models.Orbs.FrostOrb: { float fv = Math.Max(0, (float)orb.EvokeVal - shadowFocusDrop); frost += fv; if (fv > 0) juggN++; } break;
                     case MegaCrit.Sts2.Core.Models.Orbs.DarkOrb when hittable.Count > 0:
                         var low = hittable.MinBy(c => c.CurrentHp)!;
-                        float dv = Cap29(low, (float)orb.EvokeVal + trig[orb] * (float)orb.PassiveVal);
+                        float dv = Cap29(low, (float)orb.EvokeVal + trig![orb] * (float)orb.PassiveVal);
                         passive[low] += dv; sure[low] += dv; sureHits[low].Add(dv); break;
                 }
             }
             // 遗物（奥利哈钢以外的为新加）
             int hand = pcs.Hand.Cards.Count - auto.Count;
-            bool attacked = CombatManager.Instance.History.CardPlaysFinished.Any(e => e.HappenedThisTurn(cs) && e.CardPlay.Card.Type == CardType.Attack && e.CardPlay.Card.Owner == me);
+            bool attacked = HistoryM(cs, me).AttackedThisTurn;
             float parry = 0, parryDmg = 0, rod = 0;
             // F113 第四轮：回合末遗物里取决于“这回合做了什么”的部分单独记下，候选改了条件时扣掉（见 CandFx）
             float oriBlock = 0, rippleBlock = 0, claspPer = 0, blockMul = 1;
@@ -460,7 +466,9 @@ public sealed partial class Observation
                     try
                     {
                         int cost = Math.Max(0, CostAll(card));
-                        int nf = CostNoFree(card), fl = nf > cost ? FreeLayersFor(me, card) : 0;
+                        int fl = FreeLayersFor(me, card);
+                        int nf = fl > 0 ? CostNoFree(card) : cost;
+                        if (nf <= cost) fl = 0;
                         int sc = V20 ? Math.Max(0, StarCost(card)) : 0;
                         int rc = card is MegaCrit.Sts2.Core.Models.Cards.Recall or MegaCrit.Sts2.Core.Models.Cards.Wrest or MegaCrit.Sts2.Core.Models.Cards.Uproot
                             ? foes.Select(x => x.GetPowerInstances<MegaCrit.Sts2.Core.Models.Powers.ImpaledPower>().Where(p => p.Applier == me.Creature).Sum(p => p.Arrows.Count)).DefaultIfEmpty(0).Max() : 0;
@@ -481,6 +489,7 @@ public sealed partial class Observation
                 float minPd = float.MaxValue;      // 滑溜用：能打这个敌人的牌里最小的单段伤害
                 foreach (var card in playable)
                 {
+                    if (!HasDamageVar(card)) continue;
                     var (pd, _, hits) = Preview(card, f);
                     if (pd <= 0) continue;
                     int cost;
@@ -643,7 +652,8 @@ public sealed partial class Observation
                     }
                 }
             }
-            foreach (var card in playable) Preview(card, null);     // 恢复不带目标的预览
+            foreach (var card in playable)
+                if (kSpecial || V29 || HasDamageVar(card)) Preview(card, null);     // 恢复不带目标的预览
             // 按游戏的结算顺序：回合结束前的格挡（当前格挡 + 遗物、覆甲 + 冰霜被动）先挡手牌的自伤，剩下的加上吞噬暗影激发的冰霜，
             // 再挡回合结束之后的能力自伤（缠绕、瓦解、魔法炸弹）和敌人的攻击
             // 版本 13 修正：按段结算，每一次伤害或失去生命分别过无实体（先压到 1）、格挡、钨棒（每次少掉 1）、缓冲（抵掉一次掉血）；

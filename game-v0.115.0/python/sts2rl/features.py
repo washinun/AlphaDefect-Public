@@ -157,15 +157,30 @@ class Batch:
 
     def to(self, device):
         import torch
+        dev = torch.device(device) if not isinstance(device, torch.device) else device
+        is_cuda = dev.type == "cuda"
         out = {}
         for k, v in self.__dict__.items():
             if isinstance(v, np.ndarray):
-                out[k] = torch.from_numpy(v).to(device, non_blocking=True)
+                if is_cuda and v.size == 0:
+                    key = (dev, v.dtype.str, v.shape)
+                    t = _EMPTY_DEV_CACHE.get(key)
+                    if t is None:
+                        t = torch.from_numpy(v).to(dev)
+                        _EMPTY_DEV_CACHE[key] = t
+                    out[k] = t
+                else:
+                    out[k] = torch.from_numpy(v).to(dev, non_blocking=is_cuda)
             elif k == "groups":
-                out[k] = [(torch.from_numpy(i).to(device, non_blocking=True), kg) for i, kg in v]
+                out[k] = [(torch.from_numpy(i).to(dev, non_blocking=is_cuda), kg) for i, kg in v]
             else:
                 out[k] = v
         return out
+
+
+_EMPTY_DEV_CACHE: dict = {}
+_EMPTY_I64 = np.empty(0, np.int64)
+_EMPTY_F32 = np.empty(0, np.float32)
 
 
 @dataclass
@@ -280,19 +295,24 @@ def collate_ragged(r: Ragged, attend: bool | None = None) -> Batch:
     N = len(r)
     n_tok = np.diff(r.tok_off); n_cand = np.diff(r.cand_off)
     S, M = len(r.tok_ints), max(1, int(n_cand.max(initial=0)))
-    step_t = np.repeat(np.arange(N), n_tok); loc_t = np.arange(S) - r.tok_off[step_t]
-    role = token_role(r.tok_ints[:, 0], r.tok_ints[:, 2])
+    step_t = np.repeat(np.arange(N), n_tok)
+    tok_kind = r.tok_ints[:, 0]
+    tok_zone = r.tok_ints[:, 2]
+    role = token_role(tok_kind, tok_zone)
     is_core = role == -1
+    mac = macro_rows(r.header, r.modes())
+    step_c = np.repeat(np.arange(N), n_cand)
     if attend:      # 局外帧：牌组、已有遗物、出怪池、买不起的商品（能力类、特征 17 为 1）、补上的 Boss 记录也进注意力，原来的去处照旧
-        k, z = r.tok_ints[:, 0], r.tok_ints[:, 2]
-        is_core = is_core | (macro_rows(r.header, r.modes())[step_t] & (((k == TokenKind.CARD) & (z == Zone.DECK)) | ((k == TokenKind.RELIC) & (z == Zone.ALLY))
-                                                                        | (k == TokenKind.ENCOUNTER_POOL) | ((k == TokenKind.POWER) & (r.tok_feats[:, 17] > 0))
-                                                                        | (k == BOSS_REF)))
+        if mac.any():
+            is_core = is_core | (mac[step_t] & (((tok_kind == TokenKind.CARD) & (tok_zone == Zone.DECK)) | ((tok_kind == TokenKind.RELIC) & (tok_zone == Zone.ALLY))
+                                                | (tok_kind == TokenKind.ENCOUNTER_POOL) | ((tok_kind == TokenKind.POWER) & (r.tok_feats[:, 17] > 0))
+                                                | (tok_kind == BOSS_REF)))
         # 被候选直接引用的记录都进注意力（战斗里从弃牌堆、抽牌堆、消耗堆选牌时，候选原来只能用牌自身的嵌入、没有上下文）
-        sc = np.repeat(np.arange(N), np.diff(r.cand_off))
+        nt_sc = n_tok[step_c]
         for col in (1, 2):
-            a = r.cand_ints[:, col].astype(np.int64); ok = (a >= 0) & (a < np.diff(r.tok_off)[sc])
-            is_core[r.tok_off[sc[ok]] + a[ok]] = True
+            a = r.cand_ints[:, col].astype(np.int64); ok = (a >= 0) & (a < nt_sc)
+            if ok.any():
+                is_core[r.tok_off[step_c[ok]] + a[ok]] = True
     core_cum = np.cumsum(is_core)
     core_before = np.concatenate([[0], core_cum])[r.tok_off[:-1]]          # 每步之前的核心累计数
     core_rank = core_cum - 1 - core_before[step_t]
@@ -302,88 +322,119 @@ def collate_ragged(r: Ragged, attend: bool | None = None) -> Batch:
     core_idx[step_t[is_core], core_rank[is_core]] = np.flatnonzero(is_core); core_mask[step_t[is_core], core_rank[is_core]] = True
     # 能力 → 所属生物（owner 是本步内下标）
     owner = r.tok_ints[:, 3].astype(np.int64)
-    pw = np.flatnonzero((role == -2) & (owner >= 0) & (owner < n_tok[step_t]))
-    pw_dst = r.tok_off[step_t[pw]] + owner[pw]
-    mv = np.flatnonzero((role == -3) & (owner >= 0) & (owner < n_tok[step_t]))
-    mv_dst = r.tok_off[step_t[mv]] + owner[mv]
+    valid_owner = (owner >= 0) & (owner < n_tok[step_t])
+    pw = np.flatnonzero((role == -2) & valid_owner)
+    pw_dst = r.tok_off[step_t[pw]] + owner[pw] if len(pw) else _EMPTY_I64
+    mv = np.flatnonzero((role == -3) & valid_owner)
+    mv_dst = r.tok_off[step_t[mv]] + owner[mv] if len(mv) else _EMPTY_I64
     # 汇总槽
     pool_tok = np.flatnonzero(role >= 0)
     pool_dst = step_t[pool_tok] * N_POOLS + role[pool_tok]
     pool_cnt = np.bincount(pool_dst, minlength=N * N_POOLS).reshape(N, N_POOLS).astype(np.float32)
     # 候选与引用：核心记录引用其上下文表示（位置 = 整批下标），其余引用记录自身嵌入（位置 S + 整批下标）
-    glob = np.where(is_core, np.arange(S), S + np.arange(S))
-    step_c = np.repeat(np.arange(N), n_cand); loc_c = np.arange(len(step_c)) - r.cand_off[step_c]
+    arange_s = np.arange(S)
+    glob = np.where(is_core, arange_s, S + arange_s)
+    loc_c = np.arange(len(step_c)) - r.cand_off[step_c]
     def ref(col):
         a = r.cand_ints[:, col].astype(np.int64)
         g = np.clip(r.tok_off[step_c] + a, 0, max(S - 1, 0))
         return np.where(a >= 0, glob[g] if S else -1, -1)
     # 价值网络的特权汇总：抽牌堆按真实位置加权
     draw = np.flatnonzero(role == 0)
-    draw_w = np.exp(-4.0 * r.tok_priv[draw, 0]).astype(np.float32)
-    draw_wsum = np.maximum(np.bincount(step_t[draw], weights=draw_w, minlength=N), 1e-6).astype(np.float32)
-    glob_tok = np.flatnonzero(r.tok_ints[:, 0] == TokenKind.GLOBAL)
-    glob_of = np.full(N, -1, np.int64); glob_of[step_t[glob_tok]] = glob_tok
-    enc = np.flatnonzero(role == -4); enc_dst = glob_of[step_t[enc]]; enc = enc[enc_dst >= 0]; enc_dst = enc_dst[enc_dst >= 0]
-    roll = np.flatnonzero((r.tok_ints[:, 0] == TokenKind.MOVE) & (r.tok_priv[:, 1] > 0) & (r.tok_priv[:, 0] > 0.5))
+    if len(draw):
+        draw_step = step_t[draw]
+        draw_w = np.exp(-4.0 * r.tok_priv[draw, 0]).astype(np.float32)
+        draw_wsum = np.maximum(np.bincount(draw_step, weights=draw_w, minlength=N), 1e-6).astype(np.float32)
+    else:
+        draw_step = _EMPTY_I64; draw_w = _EMPTY_F32; draw_wsum = np.full(N, 1e-6, np.float32)
+    glob_tok = np.flatnonzero(tok_kind == TokenKind.GLOBAL)
+    step_g = step_t[glob_tok]
+    enc = np.flatnonzero(role == -4)
+    if len(enc):
+        glob_of = np.full(N, -1, np.int64); glob_of[step_g] = glob_tok
+        enc_dst = glob_of[step_t[enc]]; ok_e = enc_dst >= 0; enc = enc[ok_e]; enc_dst = enc_dst[ok_e]
+    else:
+        enc_dst = _EMPTY_I64
+    roll = np.flatnonzero((tok_kind == TokenKind.MOVE) & (r.tok_priv[:, 1] > 0) & (r.tok_priv[:, 0] > 0.5))
+    roll_step = step_t[roll] if len(roll) else _EMPTY_I64
     fut = np.flatnonzero(role == -5)
-    fut_n = np.bincount(step_t[fut], minlength=N)
+    if len(fut):
+        fut_step = step_t[fut]
+        fut_n = np.bincount(fut_step, minlength=N)
+        f_code = fut_code(r.tok_feats[fut])
+        fut_w = (1.0 / np.maximum(fut_n[fut_step], 1)).astype(np.float32)
+    else:
+        fut_step = _EMPTY_I64; f_code = _EMPTY_I64; fut_w = _EMPTY_F32
     orc = np.flatnonzero(role == -6)
-    orc_n = np.bincount(step_t[orc], minlength=N)
-    otf = r.tok_feats[orc]      # 原值（未压缩）：0 类别、1 先后、2 子类
+    if len(orc):
+        orc_step = step_t[orc]
+        orc_n = np.bincount(orc_step, minlength=N)
+        otf = r.tok_feats[orc]      # 原值（未压缩）：0 类别、1 先后、2 子类
+        orc_slot = (np.clip(np.rint(otf[:, 0]), 0, 11) * 4 + np.clip(np.rint(otf[:, 1]), 0, 3)).astype(np.int64)
+        orc_sub = np.clip(np.rint(otf[:, 2]), 0, 31).astype(np.int64)
+        orc_w = (1.0 / np.maximum(orc_n[orc_step], 1)).astype(np.float32)
+    else:
+        orc_step = _EMPTY_I64; orc_slot = _EMPTY_I64; orc_sub = _EMPTY_I64; orc_w = _EMPTY_F32
+    gt = np.flatnonzero((tok_kind == TokenKind.OPTION) & (r.tok_feats[:, 15] > 0))
+    gid = np.rint(r.tok_feats[gt, 15]).astype(np.int64) if len(gt) else _EMPTY_I64
+    hg = r.header[step_g]
     return Batch(r.tok_ints.astype(np.int64), squash(r.tok_feats).astype(np.float32), pw, pw_dst, mv, mv_dst, pool_tok, pool_dst, pool_cnt,
                  core_idx, core_mask, r.cand_ints.astype(np.int64), squash(r.cand_feats).astype(np.float32), step_c, loc_c,
-                 ref(1), ref(2), n_cand > 0, draw, step_t[draw], draw_w, draw_wsum,
-                 r.header[:, 1].astype(np.int64), r.modes().astype(np.int64), macro_rows(r.header, r.modes()),
-                 glob_tok, r.header[step_t[glob_tok], 16:18].astype(np.int64), M, _groups(n_core, K),
-                 glob_hist=squash(r.header[step_t[glob_tok], 18:21].astype(np.float32)),
-                 glob_last=r.header[step_t[glob_tok], 21:23].astype(np.int64),
-                 glob_stage=r.header[step_t[glob_tok], 24:26].astype(np.float32),
-                 glob_draw=_draw_feats(r, step_t, glob_tok),
-                 glob_shop=_shop_feats(r, step_t, glob_tok),
-                 glob_v18=_v18_feats(r, step_t, glob_tok),
-                 glob_v19=_v19_feats(r, step_t, glob_tok),
-                 gain_tok=(gt := np.flatnonzero((r.tok_ints[:, 0] == TokenKind.OPTION) & (r.tok_feats[:, 15] > 0))),
-                 gain_id=np.rint(r.tok_feats[gt, 15]).astype(np.int64),
+                 ref(1), ref(2), n_cand > 0, draw, draw_step, draw_w, draw_wsum,
+                 r.header[:, 1].astype(np.int64), r.modes().astype(np.int64), mac,
+                 glob_tok, hg[:, 16:18].astype(np.int64), M, _groups(n_core, K),
+                 glob_hist=squash(hg[:, 18:21].astype(np.float32)),
+                 glob_last=hg[:, 21:23].astype(np.int64),
+                 glob_stage=hg[:, 24:26].astype(np.float32),
+                 glob_draw=_draw_feats(r, step_t, glob_tok, hg),
+                 glob_shop=_shop_feats(r, step_t, glob_tok, hg),
+                 glob_v18=_v18_feats(r, step_t, glob_tok, hg),
+                 glob_v19=_v19_feats(r, step_t, glob_tok, hg),
+                 gain_tok=gt, gain_id=gid,
                  enc_src=enc, enc_dst=enc_dst,
-                 priv_enc=np.rint(r.tok_priv[glob_tok, :2]).astype(np.int64), priv_enc_step=step_t[glob_tok],
-                 roll_tok=roll, roll_step=step_t[roll],
-                 fut_tok=fut, fut_step=step_t[fut], fut_code=fut_code(r.tok_feats[fut]),
-                 fut_w=(1.0 / np.maximum(fut_n[step_t[fut]], 1)).astype(np.float32),
-                 orc_tok=orc, orc_step=step_t[orc],
-                 orc_slot=(np.clip(np.rint(otf[:, 0]), 0, 11) * 4 + np.clip(np.rint(otf[:, 1]), 0, 3)).astype(np.int64),
-                 orc_sub=np.clip(np.rint(otf[:, 2]), 0, 31).astype(np.int64),
-                 orc_w=(1.0 / np.maximum(orc_n[step_t[orc]], 1)).astype(np.float32), attend=bool(attend))
+                 priv_enc=np.rint(r.tok_priv[glob_tok, :2]).astype(np.int64), priv_enc_step=step_g,
+                 roll_tok=roll, roll_step=roll_step,
+                 fut_tok=fut, fut_step=fut_step, fut_code=f_code, fut_w=fut_w,
+                 orc_tok=orc, orc_step=orc_step, orc_slot=orc_slot, orc_sub=orc_sub, orc_w=orc_w, attend=bool(attend))
 
 
-def _draw_feats(r: Ragged, step_t: np.ndarray, glob_tok: np.ndarray) -> np.ndarray:
+def _draw_feats(r: Ragged, step_t: np.ndarray, glob_tok: np.ndarray, h: np.ndarray | None = None) -> np.ndarray:
     """版本 16 的有效抽牌（决策记录 204）：[出牌途中能否抽牌, 手牌空位 / 10]，战斗外为 [1, 0]。
     版本 15 及以前的帧（实机桥接换新引擎之前、队列里的旧轨迹）没有这两项，按能抽牌、空位 = 10 − 手牌张数算，不当成禁止抽牌。"""
-    h = r.header[step_t[glob_tok]]
+    if h is None:
+        h = r.header[step_t[glob_tok]]
     old = h[:, 0] < 16
-    hand = (r.tok_ints[:, 0] == TokenKind.CARD) & (r.tok_ints[:, 2] == Zone.HAND)
-    n_hand = np.bincount(step_t[hand], minlength=len(r))[step_t[glob_tok]]
-    can = np.where(old, 1, h[:, 26]).astype(np.float32)
-    space = np.where(old, np.maximum(0, 10 - n_hand), h[:, 27]) * (h[:, 11] > 0)
+    if old.any():
+        hand = (r.tok_ints[:, 0] == TokenKind.CARD) & (r.tok_ints[:, 2] == Zone.HAND)
+        n_hand = np.bincount(step_t[hand], minlength=len(r))[step_t[glob_tok]]
+        can = np.where(old, 1, h[:, 26]).astype(np.float32)
+        space = np.where(old, np.maximum(0, 10 - n_hand), h[:, 27]) * (h[:, 11] > 0)
+    else:
+        can = h[:, 26].astype(np.float32)
+        space = h[:, 27] * (h[:, 11] > 0)
     return np.stack([can, space.astype(np.float32) / 10.0], 1)
 
 
-def _shop_feats(r: Ragged, step_t: np.ndarray, glob_tok: np.ndarray) -> np.ndarray:
+def _shop_feats(r: Ragged, step_t: np.ndarray, glob_tok: np.ndarray, h: np.ndarray | None = None) -> np.ndarray:
     """版本 17 的商店删牌（第十五份外部评审，决策记录 209）：[已删次数 / 5, 下一次删牌价格 / 300]；版本 16 及以前的帧没有，为 0（走清零的映射）。"""
-    h = r.header[step_t[glob_tok]]
+    if h is None:
+        h = r.header[step_t[glob_tok]]
     new = (h[:, 0] >= 17)[:, None]
     return np.where(new, h[:, 28:30].astype(np.float32) / np.array([5.0, 300.0], np.float32), 0.0).astype(np.float32)
 
 
-def _v18_feats(r: Ragged, step_t: np.ndarray, glob_tok: np.ndarray) -> np.ndarray:
+def _v18_feats(r: Ragged, step_t: np.ndarray, glob_tok: np.ndarray, h: np.ndarray | None = None) -> np.ndarray:
     """版本 18（决策记录 210）：[还没领的卡牌奖励个数 / 3, 下回合名义抽牌张数 / 10]；版本 17 及以前的帧没有，为 0（走清零的映射）。"""
-    h = r.header[step_t[glob_tok]]
+    if h is None:
+        h = r.header[step_t[glob_tok]]
     new = (h[:, 0] >= 18)[:, None]
     return np.where(new, h[:, 30:32].astype(np.float32) / np.array([3.0, 10.0], np.float32), 0.0).astype(np.float32)
 
 
-def _v19_feats(r: Ragged, step_t: np.ndarray, glob_tok: np.ndarray) -> np.ndarray:
+def _v19_feats(r: Ragged, step_t: np.ndarray, glob_tok: np.ndarray, h: np.ndarray | None = None) -> np.ndarray:
     """版本 19（决策记录 227）：[留到下回合的手牌张数 / 10, 下回合实际能进手的张数 / 10]；版本 18 及以前的帧没有，为 0（走清零的映射）。"""
-    h = r.header[step_t[glob_tok]]
+    if h is None:
+        h = r.header[step_t[glob_tok]]
     new = (h[:, 0] >= 19)[:, None]
     return np.where(new, h[:, 32:34].astype(np.float32) / 10.0, 0.0).astype(np.float32)
 

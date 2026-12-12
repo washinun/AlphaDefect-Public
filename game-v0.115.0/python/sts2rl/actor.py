@@ -1017,7 +1017,8 @@ def _actor_loop(rank: int, cfg, weights_path: str, out_queue, stop_event) -> Non
                         gm = torch.tensor([trajs[i].mode == MODE_RUN and is_macro(o) for i, o in zip(ids, obs)], device=logits.device)
                         acts = torch.where(gm, logits.argmax(-1), acts)
                     logp = dist.log_prob(acts)
-                acts, logp, values = acts.cpu().numpy(), logp.cpu().numpy(), values.cpu().numpy()
+                alv = torch.stack((acts.to(torch.float32), logp, values)).cpu().numpy()
+                acts, logp, values = alv[0].astype(np.int64), alv[1], alv[2]
                 if cvo:
                     j = 0
                     for t_, step, bobs in cv_ready:

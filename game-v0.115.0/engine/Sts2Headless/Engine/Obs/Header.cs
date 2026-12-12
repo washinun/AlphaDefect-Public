@@ -63,9 +63,17 @@ public sealed partial class Observation
                 bool flush = MegaCrit.Sts2.Core.Hooks.Hook.ShouldFlush(ccs, me);
                 // F113 第四轮：回合末在手里生效的牌（悔恨、凋萎、召唤之引等）结算后一律进弃牌堆或消耗（CombatManager.ResolveTurnEndCardEffects，早于 ShouldFlush），保留挡不住
                 int stay = pcsN.Hand.Cards.Count(c => !Kw(c).Contains(CardKeyword.Ethereal) && (!flush || RetainThisTurn(c)) && !(F113 && c.HasTurnEndInHandEffect));
-                int back = CombatManager.Instance.History.CardPlaysFinished.Count(e => e.HappenedThisTurn(ccs)
-                    && (e.CardPlay.Card is MegaCrit.Sts2.Core.Models.Cards.ThrummingHatchet or MegaCrit.Sts2.Core.Models.Cards.Bolas || ((V24 || F113) && e.CardPlay.Card is MegaCrit.Sts2.Core.Models.Cards.Bounce))
-                    && !pcsN.Hand.Cards.Contains(e.CardPlay.Card));
+                int back = 0;
+                if (HistoryM(ccs, me).ReturnCardsThisTurn is { Count: > 0 } retCards)
+                {
+                    var hand = pcsN.Hand.Cards;
+                    for (int i = 0; i < retCards.Count; i++)
+                    {
+                        var rc = retCards[i];
+                        if ((rc is MegaCrit.Sts2.Core.Models.Cards.ThrummingHatchet or MegaCrit.Sts2.Core.Models.Cards.Bolas || ((V24 || F113) && rc is MegaCrit.Sts2.Core.Models.Cards.Bounce))
+                            && !hand.Contains(rc)) back++;
+                    }
+                }
                 // v0.113.0 修正（F113）：倦怠、神话形态在下回合抽牌前往手里塞悲伤、塔罗（BeforeHandDraw），同样占下回合的手牌空位。
                 // 第三轮补上同样在抽牌前往手里加牌的能力（每回合都生效的；只管第 1 回合的遗物与下回合无关）：无尽刀刃的小刀、创意 AI、虚空呼唤、
                 // 你好世界（下回合按那时的层数）、哨戒模式的扫视、梦魇的复制品、光谱偏移、定局（从抽牌堆选，最多层数张）

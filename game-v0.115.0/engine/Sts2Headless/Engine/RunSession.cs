@@ -688,32 +688,37 @@ public sealed class RunSession : IDisposable
             Console.Error.WriteLine($"[stallcut] 判输后战斗仍未结束（玩家已死 {Me.Creature.IsDead}，结束 {State.IsGameOver}），照常继续");
         }
         var d = new Decision(DecisionKind.Combat) { Context = $"第 {pcs.TurnNumber} 回合" };
-        var targets = new List<Creature?> { null };
-        targets.AddRange(cs.Creatures.Where(c => c.IsAlive));
-        foreach (CardModel c in PileType.Hand.GetPile(Me).Cards)
+        Observation.HooksFreezeBegin();
+        try
         {
-            if (!c.CanPlay(out _, out _)) continue;
-            foreach (var t in targets)
-                if (c.CanPlayTargeting(t))
-                {
-                    var target = t;
-                    d.Add(ActionKind.PlayCard, $"出 {c.Id.Entry}{TargetLabel(t)}", () => c.TryManualPlay(target), a: c, b: t);
-                }
+            var targets = new List<Creature?> { null };
+            targets.AddRange(cs.Creatures.Where(c => c.IsAlive));
+            foreach (CardModel c in PileType.Hand.GetPile(Me).Cards)
+            {
+                if (!c.CanPlay(out _, out _)) continue;
+                foreach (var t in targets)
+                    if (c.CanPlayTargeting(t))
+                    {
+                        var target = t;
+                        d.Add(ActionKind.PlayCard, $"出 {c.Id.Entry}{TargetLabel(t)}", () => c.TryManualPlay(target), a: c, b: t);
+                    }
+            }
+            foreach (var p in UsablePotions(inCombat: true))
+                foreach (var t in targets)
+                    if (p.IsValidTarget(t))
+                    {
+                        var target = t;
+                        d.Add(ActionKind.UsePotion, $"用 {p.Id.Entry}{TargetLabel(t)}", () => p.EnqueueManualUse(target), a: p, b: t);
+                    }
+            int turn = pcs.TurnNumber;
+            d.Add(ActionKind.EndTurn, "结束回合", () => RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(Me, turn)));
+            if (LoopCut && LoopRepeated(pcs, cs))
+            {
+                var end = d.Choices[^1];
+                d.Choices.Clear(); d.Choices.Add(end);
+            }
         }
-        foreach (var p in UsablePotions(inCombat: true))
-            foreach (var t in targets)
-                if (p.IsValidTarget(t))
-                {
-                    var target = t;
-                    d.Add(ActionKind.UsePotion, $"用 {p.Id.Entry}{TargetLabel(t)}", () => p.EnqueueManualUse(target), a: p, b: t);
-                }
-        int turn = pcs.TurnNumber;
-        d.Add(ActionKind.EndTurn, "结束回合", () => RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(Me, turn)));
-        if (LoopCut && LoopRepeated(pcs, cs))
-        {
-            var end = d.Choices[^1];
-            d.Choices.Clear(); d.Choices.Add(end);
-        }
+        finally { Observation.HooksFreezeEnd(); }
         return d;
     }
 

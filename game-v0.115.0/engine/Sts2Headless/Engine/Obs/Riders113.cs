@@ -43,7 +43,7 @@ public sealed partial class Observation
                         { int n = r.DisplayAmount; for (int i = 0; i < plays; i++) { n++; if (n >= r.DynamicVars.Cards.IntValue) { blk += BlockOf(cs, me, r.DynamicVars.Block.BaseValue); n -= r.DynamicVars.Cards.IntValue; } } }
                         break;
                     case MegaCrit.Sts2.Core.Models.Relics.Permafrost when power:
-                        if (!CombatManager.Instance.History.CardPlaysFinished.Any(e => e.CardPlay.Card.Owner == me && e.CardPlay.Card.Type == CardType.Power))
+                        if (!HistoryM(cs, me).PowerPlayedCombat)
                             blk += BlockOf(cs, me, r.DynamicVars.Block.BaseValue);
                         break;
                     case MegaCrit.Sts2.Core.Models.Relics.IntimidatingHelmet:
@@ -190,7 +190,7 @@ public sealed partial class Observation
         List<Creature>? stunned = null; Dictionary<Creature, decimal>? crab = null;
         try
         {
-            foreach (var f in cs.Creatures.Where(c => !c.IsPlayer && c.Side != me.Creature.Side && c.IsAlive))
+            foreach (var f in AliveFoesM(cs, me))
             {
                 if (dead != null && dead.Contains(f)) continue;
                 float lost = hl != null && hl.TryGetValue(f, out var l0) ? l0 : 0;

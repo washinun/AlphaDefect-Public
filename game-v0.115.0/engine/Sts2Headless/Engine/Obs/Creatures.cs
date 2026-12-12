@@ -112,6 +112,20 @@ public sealed partial class Observation
     static readonly bool NoMoves = Environment.GetEnvironmentVariable("STS2_NO_MOVES") == "1";
     static readonly MethodInfo StateWeight = GameCompat.Method(typeof(RandomBranchState), "GetStateWeight", BindingFlags.NonPublic | BindingFlags.Static, "招式预告的随机分支权重")
         ?? throw new MissingMethodException("RandomBranchState.GetStateWeight");
+    static readonly Func<object, Creature, float> StateWeightFn = CompileStateWeight();
+    static Func<object, Creature, float> CompileStateWeight()
+    {
+        var ps = StateWeight.GetParameters();
+        var dm = new System.Reflection.Emit.DynamicMethod("obs_state_weight", typeof(float), new[] { typeof(object), typeof(Creature) }, typeof(Observation).Module, skipVisibility: true);
+        var il = dm.GetILGenerator();
+        il.Emit(System.Reflection.Emit.OpCodes.Ldarg_0);
+        if (ps[0].ParameterType.IsValueType) il.Emit(System.Reflection.Emit.OpCodes.Unbox_Any, ps[0].ParameterType);
+        else il.Emit(System.Reflection.Emit.OpCodes.Castclass, ps[0].ParameterType);
+        il.Emit(System.Reflection.Emit.OpCodes.Ldarg_1);
+        il.Emit(System.Reflection.Emit.OpCodes.Call, StateWeight);
+        il.Emit(System.Reflection.Emit.OpCodes.Ret);
+        return (Func<object, Creature, float>)dm.CreateDelegate(typeof(Func<object, Creature, float>));
+    }
 
     /// <summary>
     /// 招式预告（格式版本 3 起）：从怪物自己的行动状态机推出当前这一招之后的几招，挂在怪物记录下面。
@@ -163,7 +177,7 @@ public sealed partial class Observation
                 string? next = cb.GetNextState(c, null!);
                 return next != null && sm.States.TryGetValue(next, out var ns) && Resolve(sm, c, ns, p, ref cond, outs, depth + 1);
             case RandomBranchState rb:
-                var ws = rb.States.Select(w => (w.stateId, wt: (double)(float)StateWeight.Invoke(null, new object[] { w, c })!)).Where(x => x.wt > 0).ToList();
+                var ws = rb.States.Select(w => (w.stateId, wt: (double)StateWeightFn(w, c))).Where(x => x.wt > 0).ToList();
                 double sum = ws.Sum(x => x.wt);
                 if (sum <= 0) return false;
                 foreach (var (sid, wt) in ws)

@@ -46,16 +46,35 @@ public sealed partial class Observation
         var (pd, pb, _) = inHand ? Preview(c, null) : (-1f, -1f, 1f);
         // 7–8：伤害、格挡以外的前两个数值。版本 12 起按“计算型数值优先”排：Calculated 开头的（按局面算的段数、抽牌数、集中、引导数等，
         // 卡面上显示的就是它）排在前面，手牌取界面预览的值；它的计算常数 CalculationBase、CalculationExtra 不再占位（卡牌 ID 和升级次数就能推出）
-        int other = 0;
-        foreach (var pass in new[] { true, false })
-            foreach (var (name, v) in c.DynamicVars)
+        int cOther = 0, rOther = 0;
+        float c0 = 0, c1 = 0;
+        MegaCrit.Sts2.Core.Localization.DynamicVars.DynamicVar? rv0 = null, rv1 = null;
+        foreach (var (name, v) in c.DynamicVars)
+        {
+            // 格式 22：奥斯提出手的攻击（OstyDamage，亡灵契约师）也是这张牌的伤害
+            if (name is "Damage" or "CalculatedDamage" || (V22 && name == "OstyDamage")) _f[5] = (float)v.BaseValue;
+            else if (name is "Block" or "CalculatedBlock") _f[6] = (float)v.BaseValue;
+            else if (name is "CalculationBase" or "CalculationExtra") { }
+            else if (name.StartsWith("Calculated", StringComparison.Ordinal))
             {
-                // 格式 22：奥斯提出手的攻击（OstyDamage，亡灵契约师）也是这张牌的伤害
-                if (name is "Damage" or "CalculatedDamage" || (V22 && name == "OstyDamage")) { if (pass) _f[5] = (float)v.BaseValue; }
-                else if (name is "Block" or "CalculatedBlock") { if (pass) _f[6] = (float)v.BaseValue; }
-                else if (name is "CalculationBase" or "CalculationExtra") { }
-                else if (name.StartsWith("Calculated") == pass && other < 2) _f[7 + other++] = V29 ? CardVar29(c, v, pass, inHand) : pass && inHand ? (float)v.PreviewValue : (float)v.BaseValue;
+                if (cOther < 2)
+                {
+                    float val = V29 ? CardVar29(c, v, true, inHand) : inHand ? (float)v.PreviewValue : (float)v.BaseValue;
+                    if (cOther == 0) c0 = val; else c1 = val;
+                    cOther++;
+                }
             }
+            else if (rOther < 2)
+            {
+                if (rOther == 0) rv0 = v; else rv1 = v;
+                rOther++;
+            }
+        }
+        int other = 0;
+        if (cOther > 0) _f[7 + other++] = c0;
+        if (cOther > 1) _f[7 + other++] = c1;
+        if (other < 2 && rv0 != null) _f[7 + other++] = V29 ? CardVar29(c, rv0, false, inHand) : (float)rv0.BaseValue;
+        if (other < 2 && rv1 != null) _f[7 + other++] = V29 ? CardVar29(c, rv1, false, inHand) : (float)rv1.BaseValue;
         // 格式 29（G55）：奥斯提出手的牌在奥斯提不在时打不出伤害，手牌外的 16 也记 0（手牌的预览已经是 0）
         bool ostyGone29 = false;
         if (V29 && pd < 0 && CombatManager.Instance.IsInProgress)
@@ -158,7 +177,7 @@ public sealed partial class Observation
         // 巨镰、遗传算法等永久成长的牌只有打出原牌才长到牌组里
         try
         {
-            if (zone != Zone.Deck && CombatManager.Instance.IsInProgress && c.DeckVersion == null && c.Owner?.Deck.Cards.Any(d => d.Id == c.Id) == true)
+            if (zone != Zone.Deck && CombatManager.Instance.IsInProgress && c.DeckVersion == null && DeckHasId(c.Owner, c.Id))
             { Begin(); Emit(null, TokenKind.Power, Vocab.Id("CARDMOD:COPY"), zone, cardTok, 0); }
         }
         catch { }
@@ -215,6 +234,13 @@ public sealed partial class Observation
             MegaCrit.Sts2.Core.Models.Events.TinkerTime.RiderEffect.Improvement => (1, 0),
             _ => (0, 0),
         };
+    }
+
+    /// <summary>这张牌的 DynamicVars 里是否含有可能产生伤害预览（dmg >= 0）的数值项。</summary>
+    static bool HasDamageVar(CardModel c)
+    {
+        var dv = c.DynamicVars;
+        return dv.ContainsKey("Damage") || dv.ContainsKey("CalculatedDamage") || (V22 && dv.ContainsKey("OstyDamage"));
     }
 
     /// <summary>

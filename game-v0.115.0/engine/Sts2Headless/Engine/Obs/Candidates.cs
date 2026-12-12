@@ -76,7 +76,7 @@ public sealed partial class Observation
             // 打随机敌人（AttackCommand 每段从活着的敌人里随机挑）只在只剩一个活着的敌人时按单体算，多个时仍为 0
             else if (V20 && inCombat && ch.Kind == ActionKind.PlayCard && ch.A is CardModel acard && ch.B == null)
             {
-                var foes = me.Creature.CombatState!.Creatures.Where(c => !c.IsPlayer && c.Side != me.Creature.Side && c.IsAlive).ToList();
+                var foes = AliveFoesM(me.Creature.CombatState!, me);
                 var hitList = acard.TargetType switch
                 {
                     TargetType.AllEnemies => foes.Where(c => IsHittableM(c)).ToList(),
@@ -265,7 +265,7 @@ public sealed partial class Observation
                 // （手牌、能力的回合结束自伤照算）；倒吊人自己失去的生命另加（Unblockable | Unpowered | Move，经掉血钩子）
                 bool extraNext = F113 && ((ch.Kind == ActionKind.PlayCard && ch.A is MegaCrit.Sts2.Core.Models.Cards.TheHangedMan)
                                           || (ch.Kind == ActionKind.UsePotion && ch.A is MegaCrit.Sts2.Core.Models.Potions.Ambergris));
-                if (extraNext) skip = me.Creature.CombatState!.Creatures.Where(c => !c.IsPlayer && c.Side != me.Creature.Side && c.IsAlive).ToList();
+                if (extraNext) skip = AliveFoesM(me.Creature.CombatState!, me);
                 // v0.113.0 修正（F113）：打出的是回合末在手里才生效的牌（召唤之引、毒素），打出后它离手，它那一段回合末自伤不再算
                 var gone = F113 && ch.Kind == ActionKind.PlayCard && ch.A is CardModel gc && gc.HasTurnEndInHandEffect ? gc : null;
                 // F113 第四轮：现在有佩尔之眼的额外回合时，打出一张牌就没有了（PaelsEye：本回合一张非自动打出的牌都没打才给），出牌候选改用 _lossAfterNoExtra

@@ -33,26 +33,25 @@ public sealed partial class Observation
             var pcs = me.PlayerCombatState!;
             var arrows = pcs.Arrows;
             _f[1] = arrows.Count;
-            _f[2] = arrows.Count(a => a.Status == ArrowStatus.Retrieved);
-            _f[3] = arrows.Count(a => a.Status == ArrowStatus.Away);
-            _f[4] = 0;      // v0.114.0：ArrowStatus.Destroyed 删掉了（寂灭不再摧毁箭，QuietusPower 改写），这一项恒为 0，位置保留
-            foreach (var e in CombatManager.Instance.History.Entries)
+            int ret = 0, away = 0;
+            for (int i = 0; i < arrows.Count; i++)
             {
-                switch (e)
-                {
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.ArrowShotEntry shot when shot.Slot?.owner == me:
-                        _f[6]++;
-                        if (e.HappenedThisTurn(cs)) _f[5]++;
-                        break;
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.CardGeneratedEntry gen when gen.Creator == me && gen.Card is MegaCrit.Sts2.Core.Models.Cards.Sadness:
-                        _f[12]++; break;
-                }
+                var st = arrows[i].Status;
+                if (st == ArrowStatus.Retrieved) ret++;
+                else if (st == ArrowStatus.Away) away++;
             }
+            _f[2] = ret;
+            _f[3] = away;
+            _f[4] = 0;      // v0.114.0：ArrowStatus.Destroyed 删掉了（寂灭不再摧毁箭，QuietusPower 改写），这一项恒为 0，位置保留
+            var h = HistoryM(cs, me);
+            _f[5] = h.ArrowsShotThisTurn;
+            _f[6] = h.ArrowsShotCombat;
+            _f[12] = h.SadnessGenerated;
             _f[7] = PlayedWah(me) ? 1 : 0;
             _f[8] = PlayedCho(me) ? 1 : 0;
             _f[9] = PlayedKi(me) ? 1 : 0;
             _f[10] = MegaCrit.Sts2.Core.Commands.MelodyCmd.MelodyCount(me);      // v0.115.0：MelodiesThisTurn → MelodyCount（今持っている種類数）
-            _f[11] = MelodyCardsPlayedThisTurn(me);
+            _f[11] = h.MelodyCardsThisTurn;
             Emit(null, TokenKind.CombatStat, 0, Zone.Ally, playerTok, 0);
         }
         catch { }
@@ -214,8 +213,10 @@ public sealed partial class Observation
         {
             var cs = me.Creature.CombatState!;
             var pcs = me.PlayerCombatState!;
-            var foes = cs.Creatures.Where(c => !c.IsPlayer && c.Side != me.Creature.Side && c.IsAlive).ToList();
-            var hittable = foes.Where(c => Hittable(cs).Contains(c)).ToList();
+            var foes = AliveFoesM(cs, me);
+            var hitAll = Hittable(cs);
+            var hittable = new List<Creature>(foes.Count);
+            for (int i = 0; i < foes.Count; i++) if (hitAll.Contains(foes[i])) hittable.Add(foes[i]);
             var unpowered = MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered;
             var move = MegaCrit.Sts2.Core.ValueProps.ValueProp.Move;
             int plays = PlayCount(card, tgt);
@@ -237,24 +238,30 @@ public sealed partial class Observation
             }
 
             // 自己的伤害（逐敌人的界面预览）
-            List<Creature>? hitList = tgt != null ? new List<Creature> { tgt } : card.TargetType switch
+            IReadOnlyList<Creature>? hitList = tgt != null ? new[] { tgt } : card.TargetType switch
             {
-                TargetType.AllEnemies => foes.Where(c => IsHittableM(c)).ToList(),
+                TargetType.AllEnemies => hittable,
                 TargetType.RandomEnemy when foes.Count == 1 && IsHittableM(foes[0]) => foes,
                 _ => null,
             };
-            var per = new Dictionary<Creature, (float pd, int hits)>();
-            var perX = new Dictionary<Creature, float>();      // 第五轮：重放时的单段伤害（瞄准、寂灭只加在第一次箭攻击上，见 PdNoAim）
-            foreach (var f in hitList ?? new List<Creature>())
+            Dictionary<Creature, (float pd, int hits)>? per = null;
+            Dictionary<Creature, float>? perX = null;      // 第五轮：重放时的单段伤害（瞄准、寂灭只加在第一次箭攻击上，见 PdNoAim）
+            if (hitList != null && hitList.Count > 0 && HasDamageVar(card))
             {
-                var (pd, _, h) = Preview(card, f);
-                if (pd < 0) { per.Clear(); perX.Clear(); break; }
-                per[f] = (pd, (int)h);
-                perX[f] = plays > 1 ? PdNoAim(card, f, pd) : pd;
+                per = new Dictionary<Creature, (float pd, int hits)>(hitList.Count);
+                perX = new Dictionary<Creature, float>(hitList.Count);
+                for (int i = 0; i < hitList.Count; i++)
+                {
+                    var f = hitList[i];
+                    var (pd, _, h) = Preview(card, f);
+                    if (pd < 0) { per.Clear(); perX.Clear(); break; }
+                    per[f] = (pd, (int)h);
+                    perX[f] = plays > 1 ? PdNoAim(card, f, pd) : pd;
+                }
+                Preview(card, null);
             }
-            Preview(card, null);
             int shots = shoot ? Math.Min(plays, avail) : 0;
-            if (shoot && per.Count > 0 && per.Values.All(v => v.hits == 0)) shots = 0;      // 重复射击 X 为 0：整张牌不执行，不射箭
+            if (shoot && per != null && per.Count > 0 && per.Values.All(v => v.hits == 0)) shots = 0;      // 重复射击 X 为 0：整张牌不执行，不射箭
             int explo = me.Creature.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.ExplosiveArrowsPower>();
             int chord = tWah && !wah ? me.Creature.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.ViolentChordPower>() : 0;
             bool rain = card is MegaCrit.Sts2.Core.Models.Cards.RainShot && tgt != null;
@@ -284,7 +291,7 @@ public sealed partial class Observation
             else { _autoHand = apHand; _autoGone = apGone; }
             var ap = apList.Count > 0 ? AutoPlayEffect(apList, me, card) : default;
             if (apList.Count > 0) { block += ap.block; _autoGain = V29 ? (_autoGain.energy + ap.energy, _autoGain.cards + ap.cards) : (ap.energy, ap.cards); }
-            bool aimReplay = plays > 1 && per.Any(kv => perX[kv.Key] < kv.Value.pd);
+            bool aimReplay = plays > 1 && per != null && per.Any(kv => perX![kv.Key] < kv.Value.pd);
             bool dmgRiders = (shots > 0 && (explo > 0 || rain || shots < plays)) || chord > 0 || timber
                 || aimReplay || (apList.Count > 0 && (ap.sure.Values.Any(l => l.Count > 0) || ap.exp.Values.Any(v => v > 0)));
             bool tgtDead = tgt != null && c7 > 0;
@@ -301,16 +308,16 @@ public sealed partial class Observation
                     if (isOwn) { own[f] += h.Dmg; ownMax = Math.Max(ownMax, h.Dmg); } else extra[f] += h.Dmg;
                 }
                 bool Dead(Creature f) => seq[f].Count > 0 && SeqHpLoss(f, seq[f]) >= f.CurrentHp;
-                foreach (var (_, v) in per) ownHits = Math.Max(ownHits, v.hits);
+                if (per != null) foreach (var (_, v) in per) ownHits = Math.Max(ownHits, v.hits);
                 for (int r = 0; r < plays; r++)
                 {
                     bool armed = !shoot || r < shots;
-                    if (armed)
+                    if (armed && per != null)
                         foreach (var (f, v) in per)
-                            for (int i = 0; i < v.hits; i++) Add(f, new Hit(r == 0 ? v.pd : perX[f], true, move, me.Creature, card), true);
+                            for (int i = 0; i < v.hits; i++) Add(f, new Hit(r == 0 ? v.pd : perX![f], true, move, me.Creature, card), true);
                     if (shoot && armed && tgt != null)
                     {
-                        if (rain && per.TryGetValue(tgt, out var tv))
+                        if (rain && per != null && per.TryGetValue(tgt, out var tv))
                             foreach (var o in hittable)
                                 if (!ReferenceEquals(o, tgt)) Add(o, new Hit(CapDmg(cs, o, me.Creature, (decimal)tv.pd, move, card), true, move, me.Creature, card), false);
                         if (explo > 0)
@@ -347,7 +354,7 @@ public sealed partial class Observation
                 if (hpOut != null) foreach (var f in foes) if (seq[f].Count > 0) hpOut[f] = SeqHpLoss(f, seq[f]);
                 if (tgt != null)
                 {
-                    if (per.TryGetValue(tgt, out var tv2)) c4 = tv2.pd;
+                    if (per != null && per.TryGetValue(tgt, out var tv2)) c4 = tv2.pd;
                     c5 = ownHits; c6 = own[tgt] + extra[tgt]; c7 = dead.Contains(tgt) ? 1 : 0;
                     tgtDead = c7 > 0;
                 }

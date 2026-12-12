@@ -114,48 +114,79 @@ public sealed partial class Observation
     /// 列表里还没打到的项（随机数的结果）不看。
     /// 特征：0–2 弱池、常规池、精英池（独热），3 本幕打过几次，4 还在这一轮的袋子里，5 下一场同类战斗（普通战或精英战）是它的概率。
     /// </summary>
+    sealed class EncPoolCache
+    {
+        public ActModel? Act;
+        public object? Rooms;
+        public int NormalVisited = -1, EliteVisited = -1;
+        public ModelId? LastNormal, LastElite;
+        public readonly List<(int vocabId, int slot, float count, float inBag, float prob)> Entries = new(32);
+    }
+
+    [ThreadStatic] static EncPoolCache? _encPoolCache;
+
     void EncounterPool(RunState s)
     {
         try
         {
             if (RoomsField.GetValue(s.Act) is not MegaCrit.Sts2.Core.Rooms.RoomSet rs) return;
-            int nWeak = WeakCount?.GetValue(s.Act) is int w ? w : 0;
-            var normal = rs.normalEncounters.Take(Math.Min(rs.normalEncountersVisited, rs.normalEncounters.Count)).ToList();
-            var elite = rs.eliteEncounters.Take(Math.Min(rs.eliteEncountersVisited, rs.eliteEncounters.Count)).ToList();
-            var weakPool = s.Act.AllWeakEncounters.ToList(); var regPool = s.Act.AllRegularEncounters.ToList(); var elitePool = s.Act.AllEliteEncounters.ToList();
-            // 抽取袋：从这一池开始抽的那一场起，按已经抽出的依次拿掉，空了重新装满；返回现在袋里剩下的
-            static List<EncounterModel> Bag(List<EncounterModel> pool, IEnumerable<EncounterModel> drawn)
+            int nv = Math.Min(rs.normalEncountersVisited, rs.normalEncounters.Count);
+            int ev = Math.Min(rs.eliteEncountersVisited, rs.eliteEncounters.Count);
+            ModelId? lastNId = nv > 0 ? rs.normalEncounters[nv - 1].Id : null;
+            ModelId? lastEId = ev > 0 ? rs.eliteEncounters[ev - 1].Id : null;
+            var cache = _encPoolCache ??= new EncPoolCache();
+            if (!ReferenceEquals(cache.Act, s.Act) || !ReferenceEquals(cache.Rooms, rs)
+                || cache.NormalVisited != nv || cache.EliteVisited != ev
+                || !Equals(cache.LastNormal, lastNId) || !Equals(cache.LastElite, lastEId))
             {
-                var bag = new List<EncounterModel>();
-                foreach (var e in drawn)
+                cache.Entries.Clear();
+                int nWeak = WeakCount?.GetValue(s.Act) is int w ? w : 0;
+                var normal = rs.normalEncounters.Take(nv).ToList();
+                var elite = rs.eliteEncounters.Take(ev).ToList();
+                var weakPool = s.Act.AllWeakEncounters.ToList(); var regPool = s.Act.AllRegularEncounters.ToList(); var elitePool = s.Act.AllEliteEncounters.ToList();
+                static List<EncounterModel> Bag(List<EncounterModel> pool, IEnumerable<EncounterModel> drawn)
                 {
-                    if (bag.Count == 0) bag.AddRange(pool);
-                    int i = bag.FindIndex(x => x.Id == e.Id);
-                    if (i >= 0) bag.RemoveAt(i);
-                }
-                if (bag.Count == 0) bag.AddRange(pool);
-                return bag;
-            }
-            void Emit3(List<EncounterModel> pool, int slot, List<EncounterModel> drawn, List<EncounterModel>? bag, EncounterModel? last)
-            {
-                var next = bag?.Where(e => e.Id != last?.Id && !e.SharesTagsWith(last)).ToList();
-                foreach (var e in pool)
-                {
-                    Begin(); _f[slot] = 1;
-                    _f[3] = drawn.Count(x => x.Id == e.Id);
-                    if (bag != null)
+                    var bag = new List<EncounterModel>();
+                    foreach (var e in drawn)
                     {
-                        _f[4] = bag.Any(x => x.Id == e.Id) ? 1 : 0;
-                        _f[5] = next!.Count > 0 && next.Any(x => x.Id == e.Id) ? 1f / next.Count : 0;
+                        if (bag.Count == 0) bag.AddRange(pool);
+                        int i = bag.FindIndex(x => x.Id == e.Id);
+                        if (i >= 0) bag.RemoveAt(i);
                     }
-                    Emit(null, TokenKind.EncounterPool, Vocab.Id(e), Zone.None, -1, 0);
+                    if (bag.Count == 0) bag.AddRange(pool);
+                    return bag;
                 }
+                void Build3(List<EncounterModel> pool, int slot, List<EncounterModel> drawn, List<EncounterModel>? bag, EncounterModel? last)
+                {
+                    var next = bag?.Where(e => e.Id != last?.Id && !e.SharesTagsWith(last)).ToList();
+                    foreach (var e in pool)
+                    {
+                        float cnt = drawn.Count(x => x.Id == e.Id);
+                        float inBag = 0, prob = 0;
+                        if (bag != null)
+                        {
+                            inBag = bag.Any(x => x.Id == e.Id) ? 1 : 0;
+                            prob = next!.Count > 0 && next.Any(x => x.Id == e.Id) ? 1f / next.Count : 0;
+                        }
+                        cache.Entries.Add((Vocab.Id(e), slot, cnt, inBag, prob));
+                    }
+                }
+                var lastN = normal.LastOrDefault();
+                bool inWeak = normal.Count < nWeak;
+                Build3(weakPool, 0, normal, inWeak ? Bag(weakPool, normal.Take(nWeak)) : null, lastN);
+                Build3(regPool, 1, normal, inWeak ? null : Bag(regPool, normal.Skip(nWeak)), lastN);
+                Build3(elitePool, 2, elite, Bag(elitePool, elite), elite.LastOrDefault());
+                cache.Act = s.Act; cache.Rooms = rs;
+                cache.NormalVisited = nv; cache.EliteVisited = ev;
+                cache.LastNormal = lastNId; cache.LastElite = lastEId;
             }
-            var lastN = normal.LastOrDefault();
-            bool inWeak = normal.Count < nWeak;
-            Emit3(weakPool, 0, normal, inWeak ? Bag(weakPool, normal.Take(nWeak)) : null, lastN);
-            Emit3(regPool, 1, normal, inWeak ? null : Bag(regPool, normal.Skip(nWeak)), lastN);
-            Emit3(elitePool, 2, elite, Bag(elitePool, elite), elite.LastOrDefault());
+            var entries = cache.Entries;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var (vid, slot, cnt, inBag, prob) = entries[i];
+                Begin(); _f[slot] = 1; _f[3] = cnt; _f[4] = inBag; _f[5] = prob;
+                Emit(null, TokenKind.EncounterPool, vid, Zone.None, -1, 0);
+            }
         }
         catch { }
     }
@@ -269,13 +300,21 @@ public sealed partial class Observation
                 if (WeakCount?.GetValue(s.Act) is int weak) Header[20] = Math.Max(0, weak - rs.normalEncountersVisited);
             }
             if (s.CurrentActIndex < s.MapPointHistory.Count)
-                foreach (var e in s.MapPointHistory[s.CurrentActIndex])
-                    foreach (var room in e.Rooms)
+            {
+                var hist = s.MapPointHistory[s.CurrentActIndex];
+                bool gotM = false, gotE = false;
+                for (int i = hist.Count - 1; i >= 0 && !(gotM && gotE); i--)
+                {
+                    var rooms = hist[i].Rooms;
+                    for (int j = rooms.Count - 1; j >= 0 && !(gotM && gotE); j--)
                     {
+                        var room = rooms[j];
                         if (room.ModelId is not { } id) continue;
-                        if (room.RoomType == RoomType.Monster) Header[21] = Vocab.Id(ModelDb.GetById<EncounterModel>(id));
-                        else if (room.RoomType == RoomType.Elite) Header[22] = Vocab.Id(ModelDb.GetById<EncounterModel>(id));
+                        if (!gotM && room.RoomType == RoomType.Monster) { Header[21] = Vocab.Id(ModelDb.GetById<EncounterModel>(id)); gotM = true; }
+                        else if (!gotE && room.RoomType == RoomType.Elite) { Header[22] = Vocab.Id(ModelDb.GetById<EncounterModel>(id)); gotE = true; }
                     }
+                }
+            }
         }
         catch { }
     }

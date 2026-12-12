@@ -34,33 +34,10 @@ public sealed partial class Observation
         try
         {
             Begin();
-            int round = cs.RoundNumber;
-            foreach (var e in CombatManager.Instance.History.Entries)
-            {
-                bool now = e.HappenedThisTurn(cs);
-                switch (e)
-                {
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.CardPlayFinishedEntry cp when now && cp.CardPlay.Player == me:
-                        _f[1]++;
-                        var t = cp.CardPlay.Card.Type;
-                        if (t == CardType.Attack) _f[2]++; else if (t == CardType.Skill) _f[3]++; else if (t == CardType.Power) _f[4]++;
-                        break;
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.EnergySpentEntry es when now && es.Actor.Player == me:
-                        _f[5] += es.Amount; break;
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.DamageReceivedEntry dr when dr.Result.Receiver == me.Creature:
-                        float u = dr.Result.UnblockedDamage;
-                        _f[7] += u;
-                        if (now) _f[6] += u;
-                        else if (EntryRound != null && GetP(EntryRound, e) is int r && r == round - 1) _f[8] += u;
-                        break;
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.CardDrawnEntry cd when now && cd.Card.Owner == me:
-                        _f[9]++; break;
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.CardExhaustedEntry ce when ce.Card.Owner == me:
-                        _f[10]++; if (now) _f[12]++; break;
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.OrbChanneledEntry oc when oc.Actor.Player == me:
-                        _f[11]++; break;
-                }
-            }
+            var h = HistoryM(cs, me);
+            _f[1] = h.CardsThisTurn; _f[2] = h.AtkThisTurn; _f[3] = h.SkillThisTurn; _f[4] = h.PowerThisTurn;
+            _f[5] = h.EnergySpentThisTurn; _f[6] = h.DmgThisTurn; _f[7] = h.DmgCombat; _f[8] = h.DmgPrevRound;
+            _f[9] = h.DrawnThisTurn; _f[10] = h.ExhaustCombat; _f[11] = h.OrbsChanneled; _f[12] = h.ExhaustThisTurn;
             // 版本 13：13 随机目标的伤害一点也没打到攻击者时的预计掉血（同玩家生物特征 17 的算法，只是被动伤害只算目标确定的），
             // 14 按期望算打得死、按目标确定的伤害打不死的敌人数；充能球（都是公开状态推出来的）：15 球位已满（再生成一个就会挤出最前面的球），
             // 16 满时被挤出的最前面那个球的激发值，17、18 循环在下回合开始时触发最前面的球被动：冰霜给的格挡、闪电与黑暗等的数值
@@ -103,23 +80,9 @@ public sealed partial class Observation
         try
         {
             Begin(); _f[0] = 3;
-            var osty = me.Osty;
-            foreach (var e in CombatManager.Instance.History.Entries)
-            {
-                switch (e)
-                {
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.DamageReceivedEntry dr when dr.Result.Receiver == me.Creature && dr.Result.UnblockedDamage > 0:
-                        _f[1]++; break;
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.CardDrawnEntry cd when cd.Actor == me.Creature && !cd.FromHandDraw && e.HappenedThisTurn(cs):
-                        _f[2]++; break;
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.CardPlayFinishedEntry cp when cp.CardPlay.Player == me && cp.WasEthereal:
-                        _f[3]++; break;
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.CreatureAttackedEntry ca when osty != null && ca.Actor == osty && e.HappenedThisTurn(cs):
-                        _f[4]++; break;
-                    case MegaCrit.Sts2.Core.Combat.History.Entries.SummonedEntry se when se.Actor == me.Creature:
-                        _f[5] += se.Amount; break;
-                }
-            }
+            var h = HistoryM(cs, me);
+            _f[1] = h.UnblockedDmgCount; _f[2] = h.NonHandDrawThisTurn; _f[3] = h.EtherealPlayed;
+            _f[4] = h.OstyAtkThisTurn; _f[5] = h.SummonedTotal;
             Emit(null, TokenKind.CombatStat, 0, Zone.Ally, playerTok, 0);
         }
         catch { }

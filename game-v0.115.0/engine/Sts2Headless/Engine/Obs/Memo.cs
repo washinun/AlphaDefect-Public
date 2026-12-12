@@ -40,6 +40,30 @@ public sealed partial class Observation
         public decimal[] Values = null!;
     }
 
+    sealed class CombatHistorySummary
+    {
+        public float CardsThisTurn, AtkThisTurn, SkillThisTurn, PowerThisTurn, EnergySpentThisTurn;
+        public float DmgThisTurn, DmgCombat, DmgPrevRound;
+        public float DrawnThisTurn, ExhaustCombat, ExhaustThisTurn, OrbsChanneled;
+        public float UnblockedDmgCount, NonHandDrawThisTurn, EtherealPlayed, OstyAtkThisTurn, SummonedTotal;
+        public float ArrowsShotThisTurn, ArrowsShotCombat, SadnessGenerated;
+        public int MelodyCardsThisTurn;
+        public bool AttackedThisTurn, PowerPlayedCombat;
+        public List<CardModel>? ReturnCardsThisTurn;
+
+        public void Reset()
+        {
+            CardsThisTurn = AtkThisTurn = SkillThisTurn = PowerThisTurn = EnergySpentThisTurn = 0;
+            DmgThisTurn = DmgCombat = DmgPrevRound = 0;
+            DrawnThisTurn = ExhaustCombat = ExhaustThisTurn = OrbsChanneled = 0;
+            UnblockedDmgCount = NonHandDrawThisTurn = EtherealPlayed = OstyAtkThisTurn = SummonedTotal = 0;
+            ArrowsShotThisTurn = ArrowsShotCombat = SadnessGenerated = 0;
+            MelodyCardsThisTurn = 0;
+            AttackedThisTurn = PowerPlayedCombat = false;
+            ReturnCardsThisTurn?.Clear();
+        }
+    }
+
     sealed class EncodeMemo
     {
         public readonly Dictionary<(object, object?), PreviewMemo> Preview = new(RefPair.Instance);
@@ -50,9 +74,13 @@ public sealed partial class Observation
         public readonly Dictionary<CardModel, int> StarCost = new(ReferenceEqualityComparer.Instance);
         public readonly Dictionary<Creature, bool> Hittable = new(ReferenceEqualityComparer.Instance);
         public readonly Dictionary<(object, object?), (object targets, int v)> AtkSingle = new(RefPair.Instance), AtkTotal = new(RefPair.Instance);
-        public object? HittableOf, MelodyOf;
+        public object? HittableOf, MelodyOf, FoesOf, FoesMe, HistoryOf, HistoryMe, DeckIdsOf;
         public readonly bool?[] Melody = new bool?[3];
         public IReadOnlyList<Creature>? HittableEnemies;
+        public readonly List<Creature> AliveFoes = new(8);
+        public bool AliveFoesValid;
+        public readonly HashSet<ModelId> DeckIds = new();
+        public readonly CombatHistorySummary History = new();
         /// <summary>大于 0 时停用（临时改了局面的时候，见文件头）。</summary>
         public int Off;
 
@@ -61,6 +89,9 @@ public sealed partial class Observation
             Preview.Clear(); Plays.Clear(); Keywords.Clear(); CanPlay.Clear(); Cost.Clear(); StarCost.Clear(); Hittable.Clear(); AtkSingle.Clear(); AtkTotal.Clear();
             HittableOf = null; HittableEnemies = null; Off = 0;
             MelodyOf = null; Melody[0] = Melody[1] = Melody[2] = null;
+            FoesOf = null; FoesMe = null; AliveFoes.Clear(); AliveFoesValid = false;
+            HistoryOf = null; HistoryMe = null;
+            DeckIdsOf = null; DeckIds.Clear();
         }
     }
 
@@ -71,17 +102,23 @@ public sealed partial class Observation
 
     /// <summary>为假时不记忆（bench-encode --ab 在同一进程里交替开关、对照耗时与帧）。</summary>
     public static bool MemoEnabled = true;
-    static void MemoBegin() { FrozenEpoch++; if (!MemoEnabled) { _memo = null; return; } var m = _memoStore ??= new EncodeMemo(); m.Clear(); _memo = m; }
-    static void MemoEnd() { FrozenEpoch++; _memo?.Clear(); _memo = null; }
+    [ThreadStatic] static int _hooksFrozenDepth;
+    static void MemoBegin() { HooksFreezeBegin(); if (!MemoEnabled) { _memo = null; return; } var m = _memoStore ??= new EncodeMemo(); m.Clear(); _memo = m; }
+    static void MemoEnd() { _memo?.Clear(); _memo = null; HooksFreezeEnd(); }
+
+    /// <summary>冻结钩子监听者列表（编码和只读决策枚举期间状态不变，不因 MemoPause 而解冻）。</summary>
+    internal static void HooksFreezeBegin() { if (++_hooksFrozenDepth == 1) FrozenEpoch++; }
+    internal static void HooksFreezeEnd() { if (--_hooksFrozenDepth <= 0) { _hooksFrozenDepth = 0; FrozenEpoch++; } }
 
     /// <summary>
-    /// 正在编码、局面不变（记忆启用且没停用）时为真。无头引擎的钩子监听者池（PerfPatches.HookListenerPool）据此把这一帧的监听者序列
-    /// 只算一遍、之后共用（编码期间监听者的集合与 Contains 的结果都不变，理由同上）；实机桥接没有那个补丁，这里只是个标记。
+    /// 正在编码或只读决策枚举、钩子监听者集合不变时为真。
+    /// 无头引擎的钩子监听者池（PerfPatches.HookListenerPool）据此把这一帧的监听者序列只算一遍、之后共用；
+    /// MemoPause（AddMoves 临时改 StateLog、FlippedLoss 临时改朝向）不改变监听者集合，因此保持冻结。
     /// </summary>
-    public static bool Frozen => _memo is { Off: 0 };
-    /// <summary>每次 Encode 开头、结尾各加一（冻结的监听者序列按它作废）。</summary>
+    public static bool Frozen => _hooksFrozenDepth > 0 && MemoEnabled;
+    /// <summary>每次冻结区开头、结尾各加一（冻结的监听者序列按它作废）。</summary>
     [ThreadStatic] public static int FrozenEpoch;
-    /// <summary>临时改局面期间停用记忆（成对调用）。</summary>
+    /// <summary>临时改局面期间停用值记忆（成对调用；不影响 HooksFrozen）。</summary>
     static void MemoPause() { if (_memo != null) _memo.Off++; }
     static void MemoResume() { if (_memo != null) _memo.Off--; }
 
@@ -227,4 +264,121 @@ public sealed partial class Observation
 
     /// <summary>同 c.ShouldRetainThisTurn（关键字取 Kw 的记忆）。</summary>
     static bool RetainThisTurn(CardModel c) => SingleTurnRetain != null ? Kw(c).Contains(CardKeyword.Retain) || SingleTurnRetain(c) : c.ShouldRetainThisTurn;
+
+    /// <summary>本帧活着的敌人列表（同 cs.Creatures.Where(c => !c.IsPlayer && c.Side != me.Creature.Side && c.IsAlive)）。</summary>
+    static List<Creature> AliveFoesM(ICombatState cs, MegaCrit.Sts2.Core.Entities.Players.Player me)
+    {
+        var m = Memo;
+        if (m != null && m.AliveFoesValid && ReferenceEquals(m.FoesOf, cs) && ReferenceEquals(m.FoesMe, me))
+            return m.AliveFoes;
+        var list = m != null ? m.AliveFoes : new List<Creature>(8);
+        list.Clear();
+        var mySide = me.Creature.Side;
+        foreach (var c in cs.Creatures)
+            if (!c.IsPlayer && c.Side != mySide && c.IsAlive) list.Add(c);
+        if (m != null) { m.FoesOf = cs; m.FoesMe = me; m.AliveFoesValid = true; }
+        return list;
+    }
+
+    /// <summary>牌组里是否含有同 ID 的牌（单帧内 O(1) 查表，替代每张生成牌线性扫牌组）。</summary>
+    static bool DeckHasId(MegaCrit.Sts2.Core.Entities.Players.Player? owner, ModelId id)
+    {
+        if (owner == null) return false;
+        var m = Memo;
+        if (m == null) return owner.Deck.Cards.Any(d => d.Id == id);
+        if (!ReferenceEquals(m.DeckIdsOf, owner))
+        {
+            m.DeckIds.Clear();
+            foreach (var d in owner.Deck.Cards) m.DeckIds.Add(d.Id);
+            m.DeckIdsOf = owner;
+        }
+        return m.DeckIds.Contains(id);
+    }
+
+    /// <summary>单帧内一次扫完战斗历史（CombatManager.Instance.History.Entries），供 AddCombatStats / AddStats22 / AddFoolStats / EndTurn / FillHeader 共用。</summary>
+    static CombatHistorySummary HistoryM(ICombatState cs, MegaCrit.Sts2.Core.Entities.Players.Player me)
+    {
+        var m = Memo;
+        if (m != null && ReferenceEquals(m.HistoryOf, cs) && ReferenceEquals(m.HistoryMe, me))
+            return m.History;
+        var h = m != null ? m.History : new CombatHistorySummary();
+        h.Reset();
+        int round = cs.RoundNumber;
+        var meCre = me.Creature;
+        var osty = me.Osty;
+        foreach (var e in CombatManager.Instance.History.Entries)
+        {
+            bool now = e.HappenedThisTurn(cs);
+            switch (e)
+            {
+                case MegaCrit.Sts2.Core.Combat.History.Entries.CardPlayFinishedEntry cp:
+                    {
+                        var card = cp.CardPlay.Card;
+                        bool isPlayer = cp.CardPlay.Player == me;
+                        bool isOwner = card.Owner == me;
+                        if (isPlayer)
+                        {
+                            if (cp.WasEthereal) h.EtherealPlayed++;
+                            if (now)
+                            {
+                                h.CardsThisTurn++;
+                                var t = card.Type;
+                                if (t == CardType.Attack) h.AtkThisTurn++;
+                                else if (t == CardType.Skill) h.SkillThisTurn++;
+                                else if (t == CardType.Power) h.PowerThisTurn++;
+                                var tags = card.Tags;
+                                if (tags.Contains(CardTag.Wah) || tags.Contains(CardTag.Cho) || tags.Contains(CardTag.Ki))
+                                    h.MelodyCardsThisTurn++;
+                            }
+                        }
+                        if (isOwner)
+                        {
+                            if (card.Type == CardType.Power) h.PowerPlayedCombat = true;
+                            if (now && card.Type == CardType.Attack) h.AttackedThisTurn = true;
+                        }
+                        if (now && card is MegaCrit.Sts2.Core.Models.Cards.ThrummingHatchet or MegaCrit.Sts2.Core.Models.Cards.Bolas or MegaCrit.Sts2.Core.Models.Cards.Bounce)
+                            (h.ReturnCardsThisTurn ??= new List<CardModel>(2)).Add(card);
+                        break;
+                    }
+                case MegaCrit.Sts2.Core.Combat.History.Entries.EnergySpentEntry es when now && es.Actor.Player == me:
+                    h.EnergySpentThisTurn += es.Amount;
+                    break;
+                case MegaCrit.Sts2.Core.Combat.History.Entries.DamageReceivedEntry dr when dr.Result.Receiver == meCre:
+                    {
+                        float u = dr.Result.UnblockedDamage;
+                        h.DmgCombat += u;
+                        if (u > 0) h.UnblockedDmgCount++;
+                        if (now) h.DmgThisTurn += u;
+                        else if (EntryRound != null && GetP(EntryRound, e) is int r && r == round - 1) h.DmgPrevRound += u;
+                        break;
+                    }
+                case MegaCrit.Sts2.Core.Combat.History.Entries.CardDrawnEntry cd when now:
+                    if (cd.Card.Owner == me) h.DrawnThisTurn++;
+                    if (cd.Actor == meCre && !cd.FromHandDraw) h.NonHandDrawThisTurn++;
+                    break;
+                case MegaCrit.Sts2.Core.Combat.History.Entries.CardExhaustedEntry ce when ce.Card.Owner == me:
+                    h.ExhaustCombat++;
+                    if (now) h.ExhaustThisTurn++;
+                    break;
+                case MegaCrit.Sts2.Core.Combat.History.Entries.OrbChanneledEntry oc when oc.Actor.Player == me:
+                    h.OrbsChanneled++;
+                    break;
+                case MegaCrit.Sts2.Core.Combat.History.Entries.CreatureAttackedEntry ca when osty != null && ca.Actor == osty && now:
+                    h.OstyAtkThisTurn++;
+                    break;
+                case MegaCrit.Sts2.Core.Combat.History.Entries.SummonedEntry se when se.Actor == meCre:
+                    h.SummonedTotal += se.Amount;
+                    break;
+                case MegaCrit.Sts2.Core.Combat.History.Entries.ArrowShotEntry shot when shot.Slot?.owner == me:
+                    h.ArrowsShotCombat++;
+                    if (now) h.ArrowsShotThisTurn++;
+                    break;
+                case MegaCrit.Sts2.Core.Combat.History.Entries.CardGeneratedEntry gen when gen.Creator == me && gen.Card is MegaCrit.Sts2.Core.Models.Cards.Sadness:
+                    h.SadnessGenerated++;
+                    break;
+            }
+        }
+        if (m != null) { m.HistoryOf = cs; m.HistoryMe = me; }
+        return h;
+    }
 }
