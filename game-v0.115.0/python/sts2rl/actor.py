@@ -35,7 +35,7 @@ from .catalog import Catalog
 from .config import deck_size_ref
 from .curriculum import CombatCurriculum, CurriculumConfig, SnapshotPools
 from .features import Ragged, collate_ragged, deck_view
-from .model import CO_POT_SLOTS, CombatOutcomeHeads, PolicyValueNet, held_potion_ids, load_state, use_tf32
+from .model import CO_POT_SLOTS, CombatOutcomeHeads, PolicyValueNet, held_potion_ids, load_state, packed_meta, split_meta, use_tf32
 from .replay import describe
 from .room_log import RoomLog
 from .solver_pool import SolverPool
@@ -645,6 +645,8 @@ def _actor_loop(rank: int, cfg, weights_path: str, out_queue, stop_event) -> Non
         if version < 0:
             time.sleep(0.2)
     net.to(device)
+    net.fast = bool(cfg.actor_fast) and device.type == "cuda"
+    net.infer_ready()
     if co is not None:
         co["mod"].to(device)
     det_rooms = {r for r in cfg.det_greedy_rooms.split(",") if r}     # 整局里按贪心确定性出手的房间（det），默认空
@@ -991,12 +993,22 @@ def _actor_loop(rank: int, cfg, weights_path: str, out_queue, stop_event) -> Non
                 # 运气校正的推演帧（config.luck_cv）拼在局面视图之后，同一遍前向得到它们的价值
                 cvo = [b for e in cv_ready for b in e[2]]
                 cvm = np.array([e[0].mode for e in cv_ready for _ in e[2]], dtype=modes.dtype)
-                batch = collate_ragged(Ragged.from_obs(obs + views + cvo, np.concatenate([modes, np.full(len(views), MODE_RUN), cvm]))).to(device)
-                with torch.no_grad():
-                    logits, values, z = net.forward_phi(batch)
+                bt = collate_ragged(Ragged.from_obs(obs + views + cvo, np.concatenate([modes, np.full(len(views), MODE_RUN), cvm])))
+                if net.fast:
+                    for k_, v_ in packed_meta(bt.core_idx, bt.core_mask).items():
+                        setattr(bt, k_, v_)
+                for k_, v_ in split_meta(bt.macro, bt.cand_step).items():
+                    setattr(bt, k_, v_)
+                batch = bt.to(device)
+                with torch.no_grad(), torch.autocast(device.type, dtype=torch.bfloat16, enabled=cfg.actor_bf16 and device.type == "cuda"):
+                    if views:
+                        logits, values, z = net.forward_phi(batch)
+                    else:
+                        logits, values = net.forward_infer(batch)
+                        z = None
                     values_cv = values[len(ids) + len(views):].float().cpu().numpy() if cvo else None
-                    logits, values = logits[:len(ids)], values[:len(ids)]
-                    dist = torch.distributions.Categorical(logits=logits)
+                    logits, values = logits[:len(ids)].float(), values[:len(ids)].float()
+                    dist = torch.distributions.Categorical(logits=logits, validate_args=False)
                     acts = dist.sample()
                     if cfg.combat_greedy:       # 只训局外（决策记录 267）：整局里的战斗取概率最大的动作，局外照常采样
                         gm = torch.tensor([trajs[i].mode == MODE_RUN and not is_macro(o) for i, o in zip(ids, obs)], device=logits.device)
@@ -1259,6 +1271,7 @@ def _actor_loop(rank: int, cfg, weights_path: str, out_queue, stop_event) -> Non
                 if v != version:
                     version = v; _cur_version[0] = v
                     net.to(device)
+                    net.infer_ready()
                     if co is not None:
                         co["mod"].to(device)
                 if p >= 0:

@@ -52,32 +52,71 @@ public sealed partial class Observation
     public static bool FutureContent;
     public const int TokInts = 5, TokFeats = 20, TokPriv = 2, CandInts = 5, CandFeats = 12, HeaderInts = 34;
 
-    public readonly int[] Header = new int[HeaderInts];
-    // 初始容量按第三幕 Boss 战的一帧（约 70 条记录、7 个候选）留够，免得逐次扩容（提速；容量不影响内容）
-    public readonly List<int> TI = new(128 * TokInts);
-    public readonly List<float> TF = new(128 * TokFeats27), TP = new(128 * TokPriv);
-    public readonly List<int> CI = new(16 * CandInts);
-    public readonly List<float> CF = new(16 * 14);
-    public readonly List<string> Labels = new();
+    sealed class Scratch
+    {
+        public readonly int[] Header = new int[HeaderInts];
+        public readonly List<int> TI = new(128 * TokInts);
+        public readonly List<float> TF = new(128 * TokFeats27), TP = new(128 * TokPriv);
+        public readonly List<int> CI = new(16 * CandInts);
+        public readonly List<float> CF = new(16 * 14);
+        public readonly List<string> Labels = new();
+        public readonly Dictionary<object, int> Index = new(128, ReferenceEqualityComparer.Instance);
+        public readonly Dictionary<MapPoint, int> Route = new();
+        public readonly float[] F = new float[TokFeats];
+        public readonly float[] P = new float[TokPriv];
+        public readonly float[] X = new float[TokFeats27 - TokFeats];
+        public readonly float[] Y = new float[TokFeats29 - TokFeats27];
+        public readonly float[] CY = new float[CandFeats29 - CandFeats26];
+        public readonly List<(CardModel c, string key, int up, int pos)> DrawSort = new(64);
+        public byte[] WireBuf = new byte[32768];
+
+        public void Reset()
+        {
+            Array.Clear(Header);
+            TI.Clear(); TF.Clear(); TP.Clear(); CI.Clear(); CF.Clear(); Labels.Clear();
+            Index.Clear(); Route.Clear();
+            Array.Clear(F); Array.Clear(P); Array.Clear(X); Array.Clear(Y); Array.Clear(CY);
+            DrawSort.Clear();
+        }
+    }
+
+    [ThreadStatic] static Scratch? _scratch;
+
+    public readonly int[] Header;
+    public readonly List<int> TI;
+    public readonly List<float> TF, TP;
+    public readonly List<int> CI;
+    public readonly List<float> CF;
+    public readonly List<string> Labels;
     /// <summary>附加信息（JSON 文本，见 Snapshot.Extra）：有就在文字之后再写一段 int32 字节数 + 内容，没有就不写，旧的读取端照常工作。</summary>
     public string? Extra;
     public int NumTokens => TI.Count / TokInts;
     public int NumCands => CI.Count / CandInts;
 
-    readonly Dictionary<object, int> _index = new(128, ReferenceEqualityComparer.Instance);
-    readonly Dictionary<MapPoint, int> _route = new();     // 现在可前往的节点 → 它的路线摘要记录
-    float[] _f = new float[TokFeats];
-    float[] _p = new float[TokPriv];
+    readonly Dictionary<object, int> _index;
+    readonly Dictionary<MapPoint, int> _route;     // 现在可前往的节点 → 它的路线摘要记录
+    readonly float[] _f;
+    readonly float[] _p;
     /// <summary>格式 27 加的记录特征 20、21（V27 时 Emit 接在 _f 后面写出；手牌记录的标黄、标红，见 AddCard）。</summary>
-    readonly float[] _x = new float[TokFeats27 - TokFeats];
+    readonly float[] _x;
     /// <summary>格式 29 加的记录特征 22–29（V29 时 Emit 接在 _x 后面写出；各记录类型的含义见 R3-格式29规格.md）。</summary>
-    readonly float[] _y = new float[TokFeats29 - TokFeats27];
+    readonly float[] _y;
     /// <summary>格式 29 加的候选特征 14–19（每个候选开头清零，V29 时接在 12–13 后面写出；战斗内、战斗外的含义见 R3-格式29规格.md）。</summary>
-    readonly float[] _cy = new float[CandFeats29 - CandFeats26];
+    readonly float[] _cy;
+    readonly Scratch _sc;
+
+    Observation(Scratch sc)
+    {
+        _sc = sc;
+        Header = sc.Header; TI = sc.TI; TF = sc.TF; TP = sc.TP; CI = sc.CI; CF = sc.CF; Labels = sc.Labels;
+        _index = sc.Index; _route = sc.Route; _f = sc.F; _p = sc.P; _x = sc.X; _y = sc.Y; _cy = sc.CY;
+    }
 
     public static Observation Build(RunSession run, Decision d, bool labels)
     {
-        var o = new Observation();
+        var sc = _scratch ??= new Scratch();
+        sc.Reset();
+        var o = new Observation(sc);
         o.Encode(run, d, labels);
         return o;
     }
@@ -237,9 +276,29 @@ public sealed partial class Observation
         int known = V20 ? DrawTop.Known(pcs.DrawPile) : 0;
         for (int i = 0; i < known; i++)
             AddCard(draw[i], (Zone)((int)Zone.DrawTop1 + Math.Min(i, 2)), priv0: n > 1 ? i / (float)(n - 1) : 0);
-        // 公开观测按 ID 排序，真实位置放进特权特征
-        foreach (var (c, pos) in draw.Select((c, i) => (c, i)).Skip(known).OrderBy(t => Vocab.Model(t.c), StringComparer.Ordinal).ThenBy(t => t.c.CurrentUpgradeLevel))
-            AddCard(c, Zone.Draw, priv0: n > 1 ? pos / (float)(n - 1) : 0);
+        // 公开观测按 ID 排序，真实位置放进特权特征（非 LINQ 就地稳定排序，与 OrderBy(Vocab.Model).ThenBy(Upgrade) 完全一致）
+        if (n > known)
+        {
+            var ds = _sc.DrawSort;
+            ds.Clear();
+            for (int i = known; i < n; i++)
+            {
+                var c = draw[i];
+                ds.Add((c, Vocab.Model(c), c.CurrentUpgradeLevel, i));
+            }
+            ds.Sort(static (a, b) =>
+            {
+                int cmp = StringComparer.Ordinal.Compare(a.key, b.key);
+                if (cmp != 0) return cmp;
+                cmp = a.up.CompareTo(b.up);
+                return cmp != 0 ? cmp : a.pos.CompareTo(b.pos);
+            });
+            for (int i = 0; i < ds.Count; i++)
+            {
+                var t = ds[i];
+                AddCard(t.c, Zone.Draw, priv0: n > 1 ? t.pos / (float)(n - 1) : 0);
+            }
+        }
         foreach (var c in pcs.DiscardPile.Cards) AddCard(c, Zone.Discard);
         foreach (var c in pcs.ExhaustPile.Cards) AddCard(c, Zone.Exhaust);
         // 版本 14：打出牌堆里正在结算的牌（选牌、选目标等打到一半的决策时才有；如内存清理、燃烧契约让你选一张消耗的牌）
@@ -305,33 +364,54 @@ public sealed partial class Observation
     /// 二进制帧：int32 头部[16]，int32 记录整数[n×5]，float32 记录特征[n×16]，float32 特权特征[n×2]，
     /// int32 候选整数[m×5]，float32 候选特征[m×4]，int32 标签字节数 + UTF-8 JSON 标签数组（可为 0）。全部小端。
     /// </summary>
+    static void CopySpan<T>(Span<byte> dst, ref int off, ReadOnlySpan<T> xs) where T : unmanaged
+    {
+        var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(xs);
+        bytes.CopyTo(dst.Slice(off));
+        off += bytes.Length;
+    }
+
+    int SerializeInto(Span<byte> dst, byte[] labelBytes, byte[]? extraBytes)
+    {
+        int off = 0;
+        CopySpan<int>(dst, ref off, Header);
+        CopySpan<int>(dst, ref off, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(TI));
+        CopySpan<float>(dst, ref off, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(TF));
+        CopySpan<float>(dst, ref off, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(TP));
+        CopySpan<int>(dst, ref off, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(CI));
+        CopySpan<float>(dst, ref off, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(CF));
+        CopySpan<int>(dst, ref off, stackalloc int[] { labelBytes.Length });
+        labelBytes.CopyTo(dst.Slice(off));
+        off += labelBytes.Length;
+        if (extraBytes != null)
+        {
+            CopySpan<int>(dst, ref off, stackalloc int[] { extraBytes.Length });
+            extraBytes.CopyTo(dst.Slice(off));
+            off += extraBytes.Length;
+        }
+        return off;
+    }
+
     public byte[] Serialize()
     {
         byte[] labelBytes = Labels.Count > 0 ? System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(Labels)) : Array.Empty<byte>();
         byte[]? extraBytes = Extra != null ? System.Text.Encoding.UTF8.GetBytes(Extra) : null;
         int size = 4 * (HeaderInts + TI.Count + TF.Count + TP.Count + CI.Count + CF.Count + 1) + labelBytes.Length + (extraBytes != null ? 4 + extraBytes.Length : 0);
         var buf = new byte[size];
-        int off = 0;
-        void Copy<T>(ReadOnlySpan<T> xs) where T : unmanaged
-        {
-            var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(xs);
-            bytes.CopyTo(buf.AsSpan(off));
-            off += bytes.Length;
-        }
-        Copy<int>(Header);
-        Copy<int>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(TI));
-        Copy<float>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(TF));
-        Copy<float>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(TP));
-        Copy<int>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(CI));
-        Copy<float>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(CF));
-        Copy<int>(stackalloc int[] { labelBytes.Length });
-        labelBytes.CopyTo(buf, off);
-        off += labelBytes.Length;
-        if (extraBytes != null)
-        {
-            Copy<int>(stackalloc int[] { extraBytes.Length });
-            extraBytes.CopyTo(buf, off);
-        }
+        SerializeInto(buf, labelBytes, extraBytes);
         return buf;
+    }
+
+    /// <summary>直接带 4 字节长度前缀写入流（复用线程静态缓冲区，避免每帧分配 byte[] 与两次 Write）。</summary>
+    public void WriteTo(Stream stream)
+    {
+        byte[] labelBytes = Labels.Count > 0 ? System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(Labels)) : Array.Empty<byte>();
+        byte[]? extraBytes = Extra != null ? System.Text.Encoding.UTF8.GetBytes(Extra) : null;
+        int size = 4 * (HeaderInts + TI.Count + TF.Count + TP.Count + CI.Count + CF.Count + 1) + labelBytes.Length + (extraBytes != null ? 4 + extraBytes.Length : 0);
+        int total = 4 + size;
+        if (_sc.WireBuf.Length < total) _sc.WireBuf = new byte[Math.Max(total, _sc.WireBuf.Length * 2)];
+        BitConverter.TryWriteBytes(_sc.WireBuf.AsSpan(0, 4), size);
+        SerializeInto(_sc.WireBuf.AsSpan(4, size), labelBytes, extraBytes);
+        stream.Write(_sc.WireBuf, 0, total);
     }
 }

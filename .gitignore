@@ -8,3 +8,5 @@ out/
 # downloaded network files (they are release assets; see weights/README.md)
 weights/files*/
 weights/teachers/
+# local colab archives (contain game files or temporary code zips)
+colab/*.zip

@@ -70,18 +70,127 @@ public static class PerfPatches
 }
 
 /// <summary>
-/// Hook-listener list pooling (2026-11-16, engine speed-up) is NOT included in the public release.
-/// The working version restated two methods of the game's v0.113.1 code (CombatState.IterateHookListeners and
-/// RunState.IterateHookListeners), written against the decompiled game, so that their lists could be pooled. That restated
-/// game code is not ours to publish, so this stub keeps the original game methods: results are unchanged (the pooled version
-/// was checked to give identical observations), only observation encoding is slower. See NOTICE.md.
+/// Clean-room freeze cache for CombatState.IterateHookListeners and RunState.IterateHookListeners during
+/// Observation.Encode (when Observation.Frozen is true and game state is read-only).
+/// Does not restate any game method; simply caches the materialized listener list per FrozenEpoch via Harmony
+/// Prefix/Postfix so repeated hook queries within a single observation frame reuse the exact same sequence.
+/// ThreadStatic caches are automatically skipped by ClonePolicy.SkipStatic.
 /// </summary>
 public static class HookListenerPool
 {
-    public static bool Enabled = false;
-    public static bool FreezeEnabled = false;
-    public static bool Installed => false;
-    internal static void Install(Harmony h) { }
+    public static bool Enabled = true;
+    public static bool FreezeEnabled = true;
+    public static bool Installed { get; private set; }
+
+    sealed class CombatSlot
+    {
+        public int Epoch = -1;
+        public object? Instance;
+        public readonly List<AbstractModel> Items = new(128);
+        public bool Building;
+    }
+
+    sealed class RunSlot
+    {
+        public int Epoch = -1;
+        public object? Instance;
+        public object? Arg;
+        public readonly List<AbstractModel> Items = new(128);
+        public bool Building;
+    }
+
+    [ThreadStatic] static CombatSlot? _combat;
+    [ThreadStatic] static RunSlot? _run;
+
+    internal static void Install(Harmony h)
+    {
+        var cm = GameCompat.Method(typeof(CombatState), "IterateHookListeners", "战斗钩子监听者缓存（提速）", Type.EmptyTypes);
+        var rm = GameCompat.Method(typeof(RunState), "IterateHookListeners", "整局钩子监听者缓存（提速）", new[] { typeof(CombatState) })
+            ?? GameCompat.Method(typeof(RunState), "IterateHookListeners", "整局钩子监听者缓存（提速）", new[] { typeof(ICombatState) });
+        if (cm == null || rm == null) return;
+        GameCompat.Patch(h, cm, "CombatState.IterateHookListeners",
+            prefix: GameCompat.Own(typeof(HookListenerPool), nameof(CombatPre)),
+            postfix: GameCompat.Own(typeof(HookListenerPool), nameof(CombatPost)));
+        GameCompat.Patch(h, rm, "RunState.IterateHookListeners",
+            prefix: GameCompat.Own(typeof(HookListenerPool), nameof(RunPre)),
+            postfix: GameCompat.Own(typeof(HookListenerPool), nameof(RunPost)));
+        Installed = true;
+    }
+
+    static bool CombatPre(CombatState __instance, ref IEnumerable<AbstractModel> __result, out bool __state)
+    {
+        __state = false;
+        if (!Enabled || !FreezeEnabled || !Observation.Frozen) return true;
+        var slot = _combat ??= new CombatSlot();
+        if (slot.Building) return true;
+        int ep = Observation.FrozenEpoch;
+        if (slot.Epoch == ep && ReferenceEquals(slot.Instance, __instance))
+        {
+            __result = slot.Items;
+            return false;
+        }
+        __state = true;
+        return true;
+    }
+
+    static void CombatPost(CombatState __instance, ref IEnumerable<AbstractModel> __result, bool __state)
+    {
+        if (!__state || !Enabled || !FreezeEnabled || !Observation.Frozen || __result == null) return;
+        var slot = _combat ??= new CombatSlot();
+        if (slot.Building) return;
+        slot.Building = true;
+        try
+        {
+            slot.Epoch = -1;
+            slot.Items.Clear();
+            foreach (var item in __result) slot.Items.Add(item);
+            slot.Instance = __instance;
+            slot.Epoch = Observation.FrozenEpoch;
+            __result = slot.Items;
+        }
+        finally
+        {
+            slot.Building = false;
+        }
+    }
+
+    static bool RunPre(RunState __instance, object? __0, ref IEnumerable<AbstractModel> __result, out bool __state)
+    {
+        __state = false;
+        if (!Enabled || !FreezeEnabled || !Observation.Frozen) return true;
+        var slot = _run ??= new RunSlot();
+        if (slot.Building) return true;
+        int ep = Observation.FrozenEpoch;
+        if (slot.Epoch == ep && ReferenceEquals(slot.Instance, __instance) && ReferenceEquals(slot.Arg, __0))
+        {
+            __result = slot.Items;
+            return false;
+        }
+        __state = true;
+        return true;
+    }
+
+    static void RunPost(RunState __instance, object? __0, ref IEnumerable<AbstractModel> __result, bool __state)
+    {
+        if (!__state || !Enabled || !FreezeEnabled || !Observation.Frozen || __result == null) return;
+        var slot = _run ??= new RunSlot();
+        if (slot.Building) return;
+        slot.Building = true;
+        try
+        {
+            slot.Epoch = -1;
+            slot.Items.Clear();
+            foreach (var item in __result) slot.Items.Add(item);
+            slot.Instance = __instance;
+            slot.Arg = __0;
+            slot.Epoch = Observation.FrozenEpoch;
+            __result = slot.Items;
+        }
+        finally
+        {
+            slot.Building = false;
+        }
+    }
 }
 
 /// <summary>

@@ -46,7 +46,7 @@ def deck_view(o: Obs) -> Obs:
     ti[:, 3] = -1
     tf[ti[:, 0] == TokenKind.GLOBAL, 14:22] = 0         # 当前房间类型、已选数量随决策而变，与局面无关（格式 29 的新列 22–29 不在其内）
     h = o.header.copy(); h[1] = DECK_VIEW; h[2] = int(keep.sum()); h[3] = 0
-    return Obs(h, ti, tf, o.tok_priv[keep].copy(), np.zeros((0, CAND_INTS), np.int32), np.zeros((0, CAND_FEATS), np.float32))
+    return Obs(h, ti, tf, o.tok_priv[keep].copy(), np.zeros((0, CAND_INTS), np.int32), np.zeros((0, o.cand_feats.shape[1]), np.float32))
 
 
 def token_role(kind: np.ndarray, zone: np.ndarray) -> np.ndarray:
@@ -75,9 +75,12 @@ def fut_code(tf: np.ndarray) -> np.ndarray:
     return ((off * 5 + cat) * 8 + order) * 2 + weak
 
 
-def _pad_cf(cf: np.ndarray) -> np.ndarray:
-    """候选特征补齐到 CAND_FEATS 列：版本 18 及以前的帧（旧采集端、留存的观测）每个候选 8 个特征，版本 19 起 12 个（决策记录 227）。"""
-    return cf if cf.shape[1] >= CAND_FEATS else np.pad(cf, ((0, 0), (0, CAND_FEATS - cf.shape[1])))
+def _cat_cols(arrs: list[np.ndarray], min_cols: int = 0) -> np.ndarray:
+    """按第 0 维拼接二维特征数组：列数全相同时零拷贝直接拼接，不同时才补 0 对齐到最大列数。"""
+    w = max(min_cols, max(a.shape[1] for a in arrs))
+    if all(a.shape[1] == w for a in arrs):
+        return np.concatenate(arrs)
+    return np.concatenate([a if a.shape[1] >= w else np.pad(a, ((0, 0), (0, w - a.shape[1]))) for a in arrs])
 
 
 def squash(x: np.ndarray) -> np.ndarray:
@@ -185,9 +188,9 @@ class Ragged:
     def from_obs(obs_list: list[Obs], mode: np.ndarray | None = None) -> "Ragged":
         tl = np.array([0] + [o.tok_ints.shape[0] for o in obs_list]); cl = np.array([0] + [o.cand_ints.shape[0] for o in obs_list])
         r = Ragged(np.stack([o.header for o in obs_list]),
-                      np.concatenate([o.tok_ints for o in obs_list]), np.concatenate([o.tok_feats for o in obs_list]),
+                      np.concatenate([o.tok_ints for o in obs_list]), _cat_cols([o.tok_feats for o in obs_list]),
                       np.concatenate([o.tok_priv for o in obs_list]), np.cumsum(tl),
-                      np.concatenate([o.cand_ints for o in obs_list]), np.concatenate([_pad_cf(o.cand_feats) for o in obs_list]), np.cumsum(cl))
+                      np.concatenate([o.cand_ints for o in obs_list]), _cat_cols([o.cand_feats for o in obs_list]), np.cumsum(cl))
         r.mode = np.zeros(len(obs_list), np.int64) if mode is None else np.asarray(mode, np.int64)
         return r
 
@@ -203,9 +206,9 @@ class Ragged:
                 out.append(o[1:] + base); base += o[-1]
             return np.concatenate(out)
         return Ragged(np.concatenate([_pad_header(p.header) for p in parts]),
-                      np.concatenate([p.tok_ints for p in parts]), np.concatenate([p.tok_feats for p in parts]),
+                      np.concatenate([p.tok_ints for p in parts]), _cat_cols([p.tok_feats for p in parts]),
                       np.concatenate([p.tok_priv for p in parts]), offs("tok_off"),
-                      np.concatenate([p.cand_ints for p in parts]), np.concatenate([_pad_cf(p.cand_feats) for p in parts]), offs("cand_off"),
+                      np.concatenate([p.cand_ints for p in parts]), _cat_cols([p.cand_feats for p in parts]), offs("cand_off"),
                       np.concatenate([p.modes() for p in parts]))
 
     def drop_kind(self, kind: int) -> "Ragged":
@@ -222,17 +225,16 @@ class Ragged:
 
     def select(self, idx: np.ndarray) -> "Ragged":
         """取第 idx 步（任意顺序），返回新的拼接形式。"""
-        def take(arr, off):
+        def gather_idx(off):
             lens = off[idx + 1] - off[idx]
+            cs = np.cumsum(lens)
             starts = np.repeat(off[idx], lens)
-            within = np.arange(lens.sum()) - np.repeat(np.cumsum(lens) - lens, lens)
-            return arr[starts + within], np.concatenate([[0], np.cumsum(lens)])
-        ti, to = take(self.tok_ints, self.tok_off)
-        tf, _ = take(self.tok_feats, self.tok_off)
-        tp, _ = take(self.tok_priv, self.tok_off)
-        ci, co = take(self.cand_ints, self.cand_off)
-        cf, _ = take(self.cand_feats, self.cand_off)
-        return Ragged(self.header[idx], ti, tf, tp, to, ci, cf, co, self.modes()[idx])
+            within = np.arange(int(cs[-1]) if len(cs) else 0) - np.repeat(cs - lens, lens)
+            return starts + within, np.concatenate([[0], cs])
+        t_idx, to = gather_idx(self.tok_off)
+        c_idx, co = gather_idx(self.cand_off)
+        return Ragged(self.header[idx], self.tok_ints[t_idx], self.tok_feats[t_idx], self.tok_priv[t_idx], to,
+                      self.cand_ints[c_idx], self.cand_feats[c_idx], co, self.modes()[idx])
 
 
 CORE_BUCKETS = (12, 24, 48)     # 注意力分组的核心数上界；最后一组不设上界

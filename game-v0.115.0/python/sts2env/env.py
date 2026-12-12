@@ -30,6 +30,9 @@ def default_engine() -> str:
     return os.environ.get("STS2_ENGINE", "csharp")
 
 
+_STEP_BYTES = tuple(f'{{"op":"step","action":{a}}}\n'.encode("utf-8") for a in range(128))
+
+
 class _Process:
     def __init__(self, dll: Path, log: Any, engine: str = "csharp"):
         if engine not in ENGINES:
@@ -48,6 +51,12 @@ class _Process:
         self.p.stdin.write((json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8"))
         self.p.stdin.flush()
 
+    def send_step(self, action: int) -> None:
+        a = int(action)
+        data = _STEP_BYTES[a] if 0 <= a < len(_STEP_BYTES) else f'{{"op":"step","action":{a}}}\n'.encode("utf-8")
+        self.p.stdin.write(data)
+        self.p.stdin.flush()
+
     def recv(self) -> bytes:
         head = self._read(4)
         (n,) = struct.unpack("<i", head)
@@ -57,7 +66,12 @@ class _Process:
         return body
 
     def _read(self, n: int) -> bytes:
-        chunks, got = [], 0
+        c = self.p.stdout.read(n)
+        if not c:
+            raise EngineError(f"引擎进程已退出（返回码 {self.p.poll()}）")
+        if len(c) == n:
+            return c
+        chunks, got = [c], len(c)
         while got < n:
             c = self.p.stdout.read(n - got)
             if not c:
@@ -97,7 +111,7 @@ class Sts2Env:
         return parse(self._proc.recv())
 
     def step(self, action: int) -> Obs:
-        self._proc.send({"op": "step", "action": int(action)})
+        self._proc.send_step(action)
         return parse(self._proc.recv())
 
     def vocab(self) -> list[str]:
@@ -204,7 +218,15 @@ class VecEnv:
         self._pending.add(i)
 
     def send_step(self, i: int, action: int) -> None:
-        self.send(i, {"op": "step", "action": int(action)})
+        try:
+            self.envs[i]._proc.send_step(action)
+        except OSError as e:
+            if self._sel is not None:
+                self._respawn(i)
+            else:
+                self.envs[i] = Sts2Env(*self._args)
+            self._failed[i] = EngineError(f"引擎进程已退出，请求发不出去（{type(e).__name__}）")
+        self._pending.add(i)
 
     def recv_ready(self, timeout: float | None = None) -> list[tuple[int, Obs | EngineError]]:
         """等到至少一个进程有结果，返回所有已就绪的 (进程下标, 观测)。

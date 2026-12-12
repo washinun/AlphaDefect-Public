@@ -31,7 +31,7 @@ from .config import TrainConfig
 from .distill import DistillBuffer
 from .features import Ragged, collate_ragged
 from .catalog import Catalog
-from .model import CO_POT_SLOTS, CombatOutcomeHeads, PolicyValueNet, checkpoint_content_names, load_state, packed_meta, use_tf32, zero_new_vocab
+from .model import CO_POT_SLOTS, CombatOutcomeHeads, PolicyValueNet, checkpoint_content_names, load_state, packed_meta, split_meta, use_tf32, zero_new_vocab
 from .content import CATALOG_VERSION, remap_columns
 from .muon import Muon, select as muon_select
 from .search_kl import kl_loss as search_kl_loss
@@ -523,6 +523,7 @@ def minibatches(data: Ragged, perm: np.ndarray, size: int, device, timing: dict 
                 d = dict(bt.__dict__)
                 if packed:
                     d.update(packed_meta(bt.core_idx, bt.core_mask))
+                    d.update(split_meta(bt.macro, bt.cand_step))
                 for k, v in (per_step or {}).items():
                     d[k] = v[idx]
                 with torch.cuda.stream(stream) if cuda else contextlib.nullcontext():
@@ -921,12 +922,13 @@ def main(argv=None):
     co = co_opt = None
     if cfg.co_heads:
         co = CombatOutcomeHeads(cfg.model.d).to(device)
-        co_opt = torch.optim.Adam(co.parameters(), lr=cfg.co_lr)
+        co_opt = torch.optim.Adam(co.parameters(), lr=cfg.co_lr, fused=device.type == "cuda")
         cblob = blob if ckpt.exists() else None
         if cblob is not None and cblob.get("co"):
             co.load_state_dict(cblob["co"])
             if cblob.get("co_opt"):
-                co_opt.load_state_dict(cblob["co_opt"])
+                csd = {**cblob["co_opt"], "param_groups": [{**g, "fused": device.type == "cuda"} for g in cblob["co_opt"]["param_groups"]]}
+                co_opt.load_state_dict(csd)
             print("结果头：接着检查点里的", flush=True)
         elif cfg.co_init:
             init = torch.load(cfg.co_init, map_location="cpu", weights_only=False)["state"]
@@ -936,10 +938,11 @@ def main(argv=None):
             print("结果头：从随机初值起", flush=True)
     co_extra = lambda: {"co_state": {k: v.detach().cpu() for k, v in co.state_dict().items()}} if co is not None else {}
     # 候选未来读数头（愚者决策记录第 25 条）：单独的 Adam；读数各维的滑动标准差（归一化损失用）随检查点保存
-    fh_opt = torch.optim.Adam(fh_params, lr=cfg.fh_lr) if fh_params else None
+    fh_opt = torch.optim.Adam(fh_params, lr=cfg.fh_lr, fused=device.type == "cuda") if fh_params else None
     fh_sd = torch.ones(cfg.model.fh_dims, device=device) if fh_params else None
     if fh_opt is not None and ckpt.exists() and blob.get("fh_opt"):
-        fh_opt.load_state_dict(blob["fh_opt"])
+        fsd = {**blob["fh_opt"], "param_groups": [{**g, "fused": device.type == "cuda"} for g in blob["fh_opt"]["param_groups"]]}
+        fh_opt.load_state_dict(fsd)
         fh_sd = blob.get("fh_sd", fh_sd).to(device)
         print("未来读数头：优化器接着检查点里的", flush=True)
     elif fh_opt is not None:
@@ -1369,8 +1372,13 @@ def main(argv=None):
                             for q in nonvalue_params:
                                 q.grad = None
                         bad = guarded_step(net, opt, cfg.max_grad_norm, own_clip); skipped += bad
-                        if fh_opt is not None and not bool(bad):     # 读数头：梯度已在 guarded_step 里单独裁剪；非有限时跳过
-                            fh_opt.step()
+                        if fh_opt is not None:      # 读数头：融合 Adam 走 found_inf 异步跳过，避免每步 bool(bad) 主机同步
+                            if all(g.get("fused") for g in fh_opt.param_groups):
+                                fh_opt.found_inf = bad
+                                try: fh_opt.step()
+                                finally: del fh_opt.found_inf
+                            elif not bool(bad):
+                                fh_opt.step()
                         if cfg.weight_decay > 0:    # 解耦权重衰减（决策记录 287）：只训价值时只衰减价值一侧
                             with torch.no_grad():
                                 torch._foreach_mul_(decay_value if value_only else decay_params, 1.0 - lr_now * cfg.weight_decay)

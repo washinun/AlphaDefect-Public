@@ -21,6 +21,7 @@ public static class Vocab
 
     public static void Load(string? path = null)
     {
+        _loadGen++;
         Ids.Clear(); Keys.Clear();
         Add("<pad>"); Add("<unk>");
         path ??= DefaultPath;
@@ -61,6 +62,7 @@ public static class Vocab
     public static int Add(string key)
     {
         if (Ids.TryGetValue(key, out int id)) return id;
+        _loadGen++;
         id = Keys.Count;
         Keys.Add(key);
         Ids[key] = id;
@@ -87,8 +89,36 @@ public static class Vocab
         return Ids.TryGetValue(key, out int id) ? id : Unknown;
     }
 
-    public static string Model(AbstractModel m) => $"{m.Id.Category}.{m.Id.Entry}";
-    public static int Id(AbstractModel? m) => m == null ? Pad : Id(Model(m));
+    static int _loadGen;
+    [ThreadStatic] static int _cacheGen;
+    [ThreadStatic] static Dictionary<ModelId, string>? _modelKeyCache;
+    [ThreadStatic] static Dictionary<ModelId, int>? _modelIdCache;
+
+    public static string Model(AbstractModel m)
+    {
+        var mid = m.Id;
+        var cache = _modelKeyCache ??= new Dictionary<ModelId, string>(512);
+        if (cache.TryGetValue(mid, out var s)) return s;
+        s = $"{mid.Category}.{mid.Entry}";
+        if (cache.Count < 8192) cache[mid] = s;
+        return s;
+    }
+
+    public static int Id(AbstractModel? m)
+    {
+        if (m == null) return Pad;
+        if (_cacheGen != _loadGen)
+        {
+            _modelIdCache?.Clear();
+            _cacheGen = _loadGen;
+        }
+        var mid = m.Id;
+        var cache = _modelIdCache ??= new Dictionary<ModelId, int>(512);
+        if (cache.TryGetValue(mid, out int id)) return id;
+        id = Id(Model(m));
+        if (id != Unknown && cache.Count < 8192) cache[mid] = id;
+        return id;
+    }
 
     public static string EventOption(string textKey) => "EVENTOPT:" + textKey;
     public static string Rest(string optionId) => "REST:" + optionId;

@@ -20,6 +20,7 @@ import torch.nn.functional as F
 
 from . import features as _features
 from .content import content_table, legacy_content_names, remap_columns
+from sts2env import protocol as _protocol
 from sts2env.protocol import TokenKind, Zone
 
 from .features import N_POOLS
@@ -123,6 +124,17 @@ def packed_meta(core_idx: np.ndarray, core_mask: np.ndarray) -> dict:
             "pk_dest_core": (offsets[rows] + cols).astype(np.int64),
             "pk_dest_pool": ((offsets[:-1] + n)[:, None] + np.arange(N_POOLS)).reshape(-1),
             "pk_seg": np.repeat(np.arange(B, dtype=np.int64), L), "pk_T": int(offsets[-1]), "pk_max": int(L.max(initial=N_POOLS))}
+
+
+def split_meta(macro: np.ndarray, cand_step: np.ndarray) -> dict:
+    """_split() 用的战斗/局外下标，在 CPU 端预计算，消除前向里 macro.nonzero() 带来的主机同步（每批最多 6 次）。"""
+    cmac = macro[cand_step] if len(cand_step) else np.zeros(0, dtype=bool)
+    return {
+        "sp_c": np.flatnonzero(~macro).astype(np.int64),
+        "sp_m": np.flatnonzero(macro).astype(np.int64),
+        "sp_cc": np.flatnonzero(~cmac).astype(np.int64),
+        "sp_cm": np.flatnonzero(cmac).astype(np.int64),
+    }
 
 
 class PolicyValueNet(nn.Module):
@@ -324,6 +336,13 @@ class PolicyValueNet(nn.Module):
             self.kind_x = nn.Embedding(4, d)
             nn.init.normal_(self.kind_x.weight, std=0.02)
         _features.ATTEND = cfg.macro_attend
+        # 模型不用 v29 新列时，parse() 只补齐到模型需要的列数（22/14），省掉约 30% 无效零列的拷贝与跨进程传输
+        if cfg.obs_v29:
+            _protocol.PAD_TOK_FEATS = _protocol.TOK_FEATS
+            _protocol.PAD_CAND_FEATS = _protocol.CAND_FEATS
+        else:
+            _protocol.PAD_TOK_FEATS = _protocol.TOK_FEATS_V28 if cfg.obs_v27 else _protocol.TOK_FEATS_V26
+            _protocol.PAD_CAND_FEATS = _protocol.CAND_FEATS_V28 if cfg.obs_v26 else _protocol.CAND_FEATS_V25
         # 学习端提速（2026-10-27，决策记录 144；离线测速见 tools/learner_bench.py、决策记录 141）：fast=True 时注意力改为“打包变长”
         # （所有样本的记录首尾相接，逐记录的层一次算完，注意力用嵌套张量的 SDPA，不分组、不填充），按下标取行改用 index_select
         # （反向是 index_add，不走按下标排序的 indexing_backward）。与原实现数学等价（fp32 下输出差约 1e-5），只在显卡上生效。
@@ -551,7 +570,8 @@ class PolicyValueNet(nn.Module):
         act = act + self._cand_v29(b, act)
         zc = torch.cat([ha, hb, act, self._take(g, b["cand_step"])], -1)
         cmac = b["macro"][b["cand_step"]]
-        score = _split(self.cand_mlp, self.cand_mlp_m, zc, cmac)
+        c_idx = (b["sp_cc"], b["sp_cm"]) if "sp_cc" in b else None
+        score = _split(self.cand_mlp, self.cand_mlp_m, zc, cmac, idx=c_idx)
         fh = None
         if self.cfg.future_head:    # 未来读数头：读数 detach 后经 fh_res 加到战斗候选的打分上（局外候选不加）
             fh = self.fh_pred(zc.detach() if self.cfg.fh_detach else zc)
@@ -581,10 +601,11 @@ class PolicyValueNet(nn.Module):
             pooled = h.new_zeros(B, h.shape[1]).index_add_(0, b["orc_step"], h * b["orc_w"][:, None].to(h.dtype))
             priv = priv + self.orc_out(pooled).to(priv.dtype)
         x = torch.cat([g, priv], -1)
-        value = _split(self.value_mlp, self.value_mlp_m, x, b["macro"])
+        s_idx = (b["sp_c"], b["sp_m"]) if "sp_c" in b else None
+        value = _split(self.value_mlp, self.value_mlp_m, x, b["macro"], idx=s_idx)
         extra = {}
         if self.cfg.value_hl:
-            z = _split(self.value_hl, self.value_hl_m, x.detach() if self.cfg.hl_detach else x, b["macro"], self.cfg.hl_bins)
+            z = _split(self.value_hl, self.value_hl_m, x.detach() if self.cfg.hl_detach else x, b["macro"], self.cfg.hl_bins, idx=s_idx)
             v_hl = z.float().softmax(-1) @ self.hl_centers
             extra["v_scalar"], extra["hl_logits"] = value, z
             value = value + self.hl_beta.to(value.dtype) * (v_hl.to(value.dtype) - value)     # hl_beta 为 0 时与数值头逐位相同
@@ -605,9 +626,10 @@ class PolicyValueNet(nn.Module):
         e, ctx, g = self._encode_checked(b, rec)
         logits, _ = self._cand_logits(b, e, ctx, g, None if rec is None else rec["cand"])
         x = self._value_in(b, e, g)
-        value = _split(self.value_mlp, self.value_mlp_m, x, b["macro"])
+        s_idx = (b["sp_c"], b["sp_m"]) if "sp_c" in b else None
+        value = _split(self.value_mlp, self.value_mlp_m, x, b["macro"], idx=s_idx)
         if self.cfg.value_hl and not getattr(self, "_hl_zero", False):
-            z = _split(self.value_hl, self.value_hl_m, x, b["macro"], self.cfg.hl_bins)
+            z = _split(self.value_hl, self.value_hl_m, x, b["macro"], self.cfg.hl_bins, idx=s_idx)
             v_hl = z.float().softmax(-1) @ self.hl_centers
             value = value + self.hl_beta.to(value.dtype) * (v_hl.to(value.dtype) - value)
         return logits, value
@@ -679,7 +701,8 @@ class PolicyValueNet(nn.Module):
         act = act + self._cand_v29(b, act)
         zc = torch.cat([ha, hb, act, self._take(g, b["cand_step"])], -1)
         cmac = b["macro"][b["cand_step"]]
-        score = _split(self.cand_mlp, self.cand_mlp_m, zc, cmac)
+        c_idx = (b["sp_cc"], b["sp_cm"]) if "sp_cc" in b else None
+        score = _split(self.cand_mlp, self.cand_mlp_m, zc, cmac, idx=c_idx)
         fh = None
         if self.cfg.future_head:    # 未来读数头：读数 detach 后经 fh_res 加到战斗候选的打分上（局外候选不加）
             fh = self.fh_pred(zc.detach() if self.cfg.fh_detach else zc)
@@ -785,8 +808,16 @@ def _split_v13(tf: torch.Tensor, kind: torch.Tensor) -> tuple[torch.Tensor, torc
     return tf.masked_fill(m, 0.0), tf * m
 
 
-def _split(f_combat: nn.Module, f_macro: nn.Module, x: torch.Tensor, macro: torch.Tensor, k: int = 0) -> torch.Tensor:
-    """按行分给两个头：macro 为真的行用局外决策的头，其余用战斗的头。k 为 0 时头输出一个数（返回 [B]），否则输出 k 个（返回 [B, k]）。"""
+def _split(f_combat: nn.Module, f_macro: nn.Module, x: torch.Tensor, macro: torch.Tensor, k: int = 0,
+           idx: tuple[torch.Tensor, torch.Tensor] | None = None) -> torch.Tensor:
+    """按行分给两个头：macro 为真的行用局外决策的头，其余用战斗的头。k 为 0 时头输出一个数（返回 [B]），否则输出 k 个（返回 [B, k]）。
+    提供 idx=(combat_idx, macro_idx) 时直接使用预计算的下标，避免在 GPU 上调用 nonzero() 引发主机同步。"""
+    if idx is not None:
+        c, m = idx
+        yc, ym = f_combat(torch.index_select(x, 0, c)), f_macro(torch.index_select(x, 0, m))
+        if not k:
+            yc, ym = yc.squeeze(-1), ym.squeeze(-1)
+        return yc.new_empty((x.shape[0], k) if k else x.shape[0]).index_copy(0, c, yc).index_copy(0, m, ym)
     m = macro.nonzero().squeeze(-1); c = (~macro).nonzero().squeeze(-1)
     yc, ym = f_combat(x[c]), f_macro(x[m])
     if not k:

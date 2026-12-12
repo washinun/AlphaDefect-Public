@@ -82,6 +82,9 @@ CAND_INTS, CAND_FEATS = 5, 20
 CAND_FEATS_V28 = 14     # 版本 26–28 每个候选 14 个特征（版本 29 加了 14–19）
 CAND_FEATS_V25 = 12     # 版本 19–25 每个候选 12 个特征（版本 26 加了 12、13：这一步当场得到的能量、之后进手的牌数）
 CAND_FEATS_V18 = 8      # 版本 18 及以前每个候选 8 个特征（版本 19 加了 8–11：当场格挡、冰霜被动变化、做完这一步结束回合的预计掉血、剩余生命）
+# parse() 时默认补齐的目标列数；模型不需要 v29 新列（obs_v29=False）时，PolicyValueNet 会按需设为 22/14，省掉每帧无效零填充与跨进程拷贝
+PAD_TOK_FEATS = TOK_FEATS
+PAD_CAND_FEATS = CAND_FEATS
 
 
 class DecisionKind(IntEnum):
@@ -228,14 +231,14 @@ def parse(buf: bytes) -> Obs:
     tok_ints = take(np.int32, n * TOK_INTS, (n, TOK_INTS))
     ntf = tok_feats_n(ver)
     tok_feats = take(np.float32, n * ntf, (n, ntf))
-    if ntf < TOK_FEATS:         # 旧版本的帧：新加的记录特征补 0
-        tok_feats = np.pad(tok_feats, ((0, 0), (0, TOK_FEATS - ntf)))
+    if ntf < PAD_TOK_FEATS:     # 旧版本的帧：补 0 到当前需要的列数
+        tok_feats = np.pad(tok_feats, ((0, 0), (0, PAD_TOK_FEATS - ntf)))
     tok_priv = take(np.float32, n * TOK_PRIV, (n, TOK_PRIV))
     cand_ints = take(np.int32, m * CAND_INTS, (m, CAND_INTS))
     ncf = CAND_FEATS if ver >= 29 else CAND_FEATS_V28 if ver >= 26 else CAND_FEATS_V25 if ver >= 19 else CAND_FEATS_V18
     cand_feats = take(np.float32, m * ncf, (m, ncf))
-    if ncf < CAND_FEATS:        # 旧版本的帧：新加的候选特征补 0
-        cand_feats = np.pad(cand_feats, ((0, 0), (0, CAND_FEATS - ncf)))
+    if ncf < PAD_CAND_FEATS:    # 旧版本的帧：补 0 到当前需要的列数
+        cand_feats = np.pad(cand_feats, ((0, 0), (0, PAD_CAND_FEATS - ncf)))
     label_len = int(np.frombuffer(buf, dtype=np.int32, count=1, offset=off)[0])
     off += 4
     labels = json.loads(buf[off:off + label_len].decode("utf-8")) if label_len else []

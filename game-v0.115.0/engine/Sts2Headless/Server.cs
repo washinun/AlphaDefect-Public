@@ -132,9 +132,32 @@ public static class Server
         while ((line = reader.ReadLine()) != null)
         {
             if (line.Length == 0) continue;
-            byte[] reply;
+            byte[]? reply = null;
+            Observation? obsReply = null;
             try
             {
+                if (TryParseFastStep(line, out int fastAction))
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    if (run == null || decision == null) throw new InvalidOperationException("尚未 reset");
+                    if (fastAction < 0 || fastAction >= decision.Choices.Count) throw new ArgumentOutOfRangeException("action", $"共 {decision.Choices.Count} 个候选，收到 {fastAction}");
+                    tape.Add(fastAction);
+                    run.Choose(decision, fastAction);
+                    Time("step", sw);
+                    decision = run.GetDecision();
+                    if (decision.Kind == DecisionKind.Stuck)
+                    {
+                        Console.Error.WriteLine("[stuck] " + decision.Context);
+                        Detail("stuck-detail", new() { ["context"] = decision.Context, ["error"] = Clip(GodotShim.LastErrorFull, 6000) });
+                    }
+                    Time("decision", sw);
+                    var obs = Observation.Build(run, decision, labels);
+                    if (snapshots) obs.Extra = Snapshot.Extra(decision, ref inCombat);
+                    obsReply = obs;
+                    Time(decision.Kind == DecisionKind.Map ? "encode_map" : "encode", sw);
+                }
+                else
+                {
                 using var doc = JsonDocument.Parse(line);
                 var req = doc.RootElement;
                 string op = req.GetProperty("op").GetString()!;
@@ -313,13 +336,14 @@ public static class Server
                     var obs = Observation.Build(run, decision, labels);
                     if (snapshots) obs.Extra = Snapshot.Extra(decision, ref inCombat);
                     if (autoSingle) obs.Extra = obs.Extra is { Length: > 1 } ex ? $"{{\"auto_steps\":{autoSteps}," + ex[1..] : $"{{\"auto_steps\":{autoSteps}}}";
-                    reply = obs.Serialize();
+                    obsReply = obs;
                     Time(decision.Kind == DecisionKind.Map ? "encode_map" : "encode", sw);
                     if (req.TryGetProperty("snapshot", out var snapSlot) && snapSlot.ValueKind == JsonValueKind.Number)
                     {
                         SnapshotReply(snapSlot.GetInt32());
                         Time("snapshot", sw);
                     }
+                }
                 }
             }
             catch (Exception e)
@@ -330,13 +354,34 @@ public static class Server
                 reply = new byte[4 + msg.Length];
                 BitConverter.TryWriteBytes(reply, -1);
                 msg.CopyTo(reply, 4);
+                obsReply = null;
             }
-            stdout.Write(BitConverter.GetBytes(reply.Length));
-            stdout.Write(reply);
+            if (obsReply != null)
+            {
+                obsReply.WriteTo(stdout);
+            }
+            else
+            {
+                stdout.Write(BitConverter.GetBytes(reply!.Length));
+                stdout.Write(reply);
+            }
             stdout.Flush();
         }
         if (System.Environment.GetEnvironmentVariable("STS2_TIMING") != null)
             foreach (var (k, (t, n)) in timing) Console.Error.WriteLine($"[timing] {k,-9} {n,7} 次  平均 {t / Math.Max(1, n):F3} ms  共 {t / 1000:F1} s");
+    }
+
+    /// <summary>Fast-path parser for plain {"op":"step","action":N} requests without allocating a JsonDocument.</summary>
+    static bool TryParseFastStep(string line, out int action)
+    {
+        action = 0;
+        ReadOnlySpan<char> s = line.AsSpan().Trim();
+        ReadOnlySpan<char> rest;
+        if (s.StartsWith("{\"op\":\"step\",\"action\":")) rest = s[22..];
+        else if (s.StartsWith("{\"op\": \"step\", \"action\": ")) rest = s[25..];
+        else return false;
+        if (rest.Length < 2 || rest[^1] != '}') return false;
+        return int.TryParse(rest[..^1].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out action);
     }
 
     // 程序集旁放了 reseed_rewards.on：reseed 默认连战后奖励也换（见 ReseedRewardsOn）

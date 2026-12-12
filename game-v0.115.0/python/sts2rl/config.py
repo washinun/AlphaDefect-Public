@@ -107,6 +107,8 @@ class TrainConfig:
     # 3090 上用 B 导出的真实数据离线测：两项合起来每遍快约 1.5–1.7 倍。默认关，与原实现完全一样
     learner_fast: bool = False
     learner_compile: bool = False
+    actor_fast: bool = False        # 采集进程推理也用打包变长注意力 + 预计算 split 下标（减少地图帧混入时的填充与 GPU 同步）
+    actor_bf16: bool = False        # 采集进程 CUDA 推理使用 bf16 自动混合精度（降低与学习端的显存带宽/算力竞争）
     collate_workers: int = 1        # 学习时组批的线程数（2026-10-28，决策记录 158）：去掉主机同步后学习快了，单线程组批跟不上，主线程每批等约 1.2 秒
     target_kl: float = 0.02         # 一遍训练后近似 KL 超过 1.5 倍此值就停止本轮更新
     max_policy_lag: int = 3         # 轨迹的策略版本比当前落后超过这个数就丢弃
