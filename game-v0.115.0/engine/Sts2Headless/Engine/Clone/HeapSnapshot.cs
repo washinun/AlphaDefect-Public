@@ -81,6 +81,8 @@ public sealed class HeapSnapshot
         int ns = Math.Min(writable.Length, _statics.Length);      // 之后补进根的界面类在这份快照里没有值（CloneRoots.LateInit）
         for (int i = 0; i < ns; i++) writable[i].Set!(_statics[i]);
         CloneRoots.CheckLate();
+        PerfPatches.InvalidateThreadCaches();
+        Observation.InvalidateThreadCaches();
         return sw.Elapsed.TotalMilliseconds;
     }
 

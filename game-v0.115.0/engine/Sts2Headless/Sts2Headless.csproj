@@ -10,7 +10,9 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <!-- 游戏程序集所在目录：从安装目录复制到本地，按版本分目录，不入库。版本写在 engine/game_version.txt（engine/Directory.Build.props 读它） -->
-    <Sts2GameDir Condition="'$(Sts2GameDir)' == ''">$(HOME)/.local/share/sls2/game/$(Sts2GameVersion)</Sts2GameDir>
+    <_UserHome Condition="'$(HOME)' != ''">$(HOME)</_UserHome>
+    <_UserHome Condition="'$(_UserHome)' == '' and '$(USERPROFILE)' != ''">$(USERPROFILE)</_UserHome>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == ''">$(_UserHome)/.local/share/sls2/game/$(Sts2GameVersion)</Sts2GameDir>
   </PropertyGroup>
 
   <ItemGroup>

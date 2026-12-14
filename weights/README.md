@@ -153,7 +153,7 @@ Released 2026-11-11, after Silent training stopped at v24,721 (Silent DR #15). T
 
 How to use them:
 
-- **`silent_ema_v24721.pt` is the Silent's final network**: `tools/ability_test.py --character SILENT --ckpt silent_ema_v24721.pt`. Its search result (69.5%) used `tools/sim_pimc_eval.py` (wrapped by `tools/remote/silent/pimc_eval.sh`) with sts2-sim adapted for the Silent. That adaptation is not in this repository; the search numbers are reported but cannot be reproduced from it.
+- **`silent_ema_v24721.pt` is the Silent's final network**: `tools/ability_test.py --character SILENT --ckpt silent_ema_v24721.pt`. Its search result (69.5%) used `game-v0.111.0/tools/sim_pimc_eval.py` with sts2-sim adapted for the Silent (`game-v0.111.0/engine/Sts2SimServe/ObsPort/Silent.cs` and patches under `game-v0.111.0/engine/Sts2SimServe/patches/`; building sts2-sim itself still requires the upstream `sts2-sim` repo).
 - **The raw file** is what routine evaluation played. On the same 1,000 seeds it scored 65.6%, and the EMA weights matched it in the paired test (+0.6 ± 3.5 pp, p = 0.78). An 8-snapshot ensemble also scored 65.6%, so no distilled student was made ([docs/20 §3.7](../docs/20_silent.md#37-closing-tests-snapshot-ensembles-ema-weights-and-search-15)).
 - **Combat-outcome heads**: as for `weights-v2`, pair them with the **raw** network of the same version (`silent_raw_v24721.pt`), not with the EMA network. Their calibration window is v24,208–v24,721.
 
@@ -169,14 +169,14 @@ Released 2026-11-12. After `weights-v3`, training resumed from that release's EM
 
 How to use them:
 
-- **`silent_ema_v26428.pt` is the strongest Silent network**: `tools/ability_test.py --character SILENT --ckpt silent_ema_v26428.pt`. Its search result (74.0%) used the same tool, parameters and sts2-sim build as `weights-v3`. The Silent adaptation of sts2-sim is not in this repository, so the search numbers are reported but cannot be reproduced from it.
+- **`silent_ema_v26428.pt` is the strongest Silent network**: `tools/ability_test.py --character SILENT --ckpt silent_ema_v26428.pt`. Its search result (74.0%) used the same tool, parameters and sts2-sim build as `weights-v3` (see `game-v0.111.0/README.md`).
 - **EMA versus raw.** At v26,428 the EMA weights beat the raw weights of the same version by 4.8 ± 3.3 pp (p = 0.006); at v24,721 the two had tied. The raw weights of v26,428 score the same as the EMA weights of v24,721 (66.4% vs 66.2%), so the gain since `weights-v3` shows in the EMA copy ([docs/20 §3.12](../docs/20_silent.md#312-second-ensemble-test-and-act-3-search-22-23)).
 - **Comparable with `weights-v3`.** Both releases were tested on the same 1,000 W1 seeds with the same tools. In the 2026-11-12 test, `silent_ema_v24721.pt` was played again and reproduced its 2026-11-11 result run for run (same win or loss and same floor on all 1,000 seeds).
 - **Combat-outcome heads**: pair them with the **raw** network of the same version (`silent_raw_v26428.pt`). Their calibration window, v25,485–v26,428, is the stretch under the final configuration (skip probability 0.8, Silent DR #21).
 
 ## The Fool, live (`weights-v5`)
 
-Released 2026-11-17. The network the livestream plays from that day, with a 32-simulation tree search in boss and elite fights ([docs/25](../docs/25_live_fool_search_and_engine.md) on branch `game-v0.113.0`). The Fool is the character added in game v0.113.0; its line was trained from scratch from 2026-11-13 and paused at v24,181 (Fool DR #26). `MANIFEST_v5.json` and `SHA256SUMS_v5.txt` list size and checksum; `scripts/spec_v5.json` is the export spec, run with the branch's `scripts/export_checkpoint.py`.
+Released 2026-11-17. The network the livestream plays from that day, with a 32-simulation tree search in boss and elite fights ([docs/25](../docs/25_live_fool_search_and_engine.md); top-level v0.113.1 tree). The Fool is the character added in game v0.113.0; its line was trained from scratch from 2026-11-13 and paused at v24,181 (Fool DR #26). `MANIFEST_v5.json` and `SHA256SUMS_v5.txt` list size and checksum; `scripts/spec_v5.json` is the export spec, run with `scripts/export_checkpoint.py`.
 
 | File | Character | Version | Obs format | Size | Evaluation (A10, whole runs) | Notes | SHA-256 (first 16) |
 |---|---|---:|---:|---:|---|---|---|
@@ -184,7 +184,7 @@ Released 2026-11-17. The network the livestream plays from that day, with a 32-s
 
 How to use it:
 
-- **Code and engine**: use branch `game-v0.113.0`. `main` (game v0.111.0) cannot build this network: it lacks observation format 27, `future_head` and the v0.113.1 content catalog.
+- **Code and engine**: use the top-level v0.113.1 tree (or `game-v0.115.0/` for v0.115.0). `game-v0.111.0/` cannot build this network: it lacks observation format 27, `future_head` and the v0.113.1 content catalog.
 - **Loading**: build the network from the file's own config and pass the content names, which the v0.113.x code uses to align the content-prior columns across catalogs: `load_state(net, blob["state"], blob["content_names"])`. The file also records `catalog_version` (`v0.113.1`). This is new in `weights-v5`; the earlier files have neither field.
 - **Greedy play**: `tools/ability_test.py --character FOOL --ckpt fool_ema_v24181.pt`, or `tools/future/run_search.py --sims 0`.
 - **With search**: `tools/future/run_search.py --seeds tools/future/seeds_p2.json --ckpt fool_ema_v24181.pt --sims 32 --rooms Boss,Elite` ([docs/25 §5](../docs/25_live_fool_search_and_engine.md#5-running-it)). Unlike the Silent's search numbers, these can be reproduced from the repository: the engine, the search and the seed list are all on the branch.

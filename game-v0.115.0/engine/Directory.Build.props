@@ -9,6 +9,8 @@
   <PropertyGroup>
     <Sts2GameVersion Condition="'$(Sts2GameVersion)' == '' and Exists('$(MSBuildThisFileDirectory)game_version.txt')">$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)game_version.txt').Trim())</Sts2GameVersion>
     <Sts2GameVersion Condition="'$(Sts2GameVersion)' == ''">v0.111.0</Sts2GameVersion>
-    <Sts2GameDir Condition="'$(Sts2GameDir)' == '' and '$(HOME)' != ''">$(HOME)/.local/share/sls2/game/$(Sts2GameVersion)</Sts2GameDir>
+    <_UserHome Condition="'$(HOME)' != ''">$(HOME)</_UserHome>
+    <_UserHome Condition="'$(_UserHome)' == '' and '$(USERPROFILE)' != ''">$(USERPROFILE)</_UserHome>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == '' and '$(_UserHome)' != ''">$(_UserHome)/.local/share/sls2/game/$(Sts2GameVersion)</Sts2GameDir>
   </PropertyGroup>
 </Project>

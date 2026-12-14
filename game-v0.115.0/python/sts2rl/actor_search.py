@@ -35,7 +35,9 @@ class ActorSearch:
         self.net = net
         out = os.path.join(cfg.run_dir, "search_collect")
         os.makedirs(out, exist_ok=True)
-        tmp = f"/dev/shm/sts2rl_srch_{os.getpid()}.pt"
+        import tempfile
+        tmp_dir = "/dev/shm" if os.path.isdir("/dev/shm") else tempfile.gettempdir()
+        tmp = os.path.join(tmp_dir, f"sts2rl_srch_{os.getpid()}.pt")
         torch.save({"version": int(version), "config": cfg.to_dict(),
                     "state": {k: v.detach().cpu() for k, v in net.state_dict().items()}}, tmp)
         try:
@@ -55,6 +57,8 @@ class ActorSearch:
     def sync(self, version: int) -> None:
         if int(version) != self.version:
             self.R.net.load_state_dict(self.net.state_dict())
+            if hasattr(self.R.net, "infer_ready"):
+                self.R.net.infer_ready()
             self.version = int(version)
 
     def wants(self, t, o) -> bool:

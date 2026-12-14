@@ -107,7 +107,7 @@ public sealed class RunSession : IDisposable
     /// <summary>现在结束回合预计最多掉多少血（回合结束预演的最坏情况：随机目标的伤害不算击杀）；算不出时按会掉血处理。</summary>
     static float WorstLossIfEndTurn(ICombatState cs)
     {
-        try { Observation.EndTurnPreview(cs, Me, out float worst, out _, out _, out _, out _); return worst; }
+        try { return Observation.WorstLossForLoopCut(cs, Me); }
         catch { return float.MaxValue; }
     }
 
@@ -224,6 +224,8 @@ public sealed class RunSession : IDisposable
         EventOptionTracker.Pending = null;
         AgentCardSelector.NextMinSelect = null;
         GameShim.LastRunVictory = null;
+        PerfPatches.InvalidateThreadCaches();
+        Observation.InvalidateThreadCaches();
         var session = new RunSession { CombatOnly = combatOnly };
         try
         {
@@ -331,6 +333,8 @@ public sealed class RunSession : IDisposable
         _uiFlows?.Dispose();
         _selectorScope.Dispose();
         if (Selector.Pending is { } p) _abandonedChoices.Add(p);
+        PerfPatches.InvalidateThreadCaches();
+        Observation.InvalidateThreadCaches();
     }
 
     void OnRestOptionChosen(MegaCrit.Sts2.Core.Entities.RestSite.RestSiteOption option, bool success, ulong __)

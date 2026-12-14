@@ -78,12 +78,18 @@ def _idle_priority(nice: int | None = None) -> None:
     """本进程（及之后启动的引擎子进程）只在 CPU 空闲时运行；给了 nice 时改为普通调度、降这么多优先级
     （评测放在协同采集机上时用，那台 CPU 一直被采集占满，空闲调度会排不上，决策记录 198）。"""
     if nice is not None:
-        os.nice(nice)
+        try:
+            os.nice(nice)
+        except (AttributeError, OSError):
+            pass
         return
     try:
         os.sched_setscheduler(0, os.SCHED_IDLE, os.sched_param(0))
     except (AttributeError, OSError):
-        os.nice(19)
+        try:
+            os.nice(19)
+        except (AttributeError, OSError):
+            pass
 
 
 class _Alive:
@@ -809,9 +815,10 @@ def play(net, device, next_task, envs: int, stop_event, on_done=None, caps: dict
             with torch.no_grad():
                 rg = Ragged.from_obs([obs[i] for i in ids], modes)
                 # 成员结构不同的集成（tools/ability_test.py 的 EnsembleNet）自己按各成员的配置组批
-                logits, _ = net.from_ragged(rg, device) if hasattr(net, "from_ragged") else net(collate_ragged(rg).to(device))
+                _att = bool(getattr(net, "cfg", None) and net.cfg.macro_attend)
+                logits, _ = net.from_ragged(rg, device) if hasattr(net, "from_ragged") else net(collate_ragged(rg, attend=_att).to(device))
                 if pol.get("mode_cmp") is not None:
-                    l2, _ = net(collate_ragged(Ragged.from_obs([obs[i] for i in ids], np.full(len(ids), pol["mode_cmp"]))).to(device))
+                    l2, _ = net(collate_ragged(Ragged.from_obs([obs[i] for i in ids], np.full(len(ids), pol["mode_cmp"])), attend=_att).to(device))
                     lp1, lp2 = torch.log_softmax(logits.float(), -1), torch.log_softmax(l2.float(), -1)
                     ok = torch.isfinite(lp1)
                     kl = torch.where(ok, lp1.exp() * (lp1 - lp2), torch.zeros_like(lp1)).sum(-1)

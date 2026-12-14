@@ -118,12 +118,26 @@ public sealed partial class Observation
     {
         public ActModel? Act;
         public object? Rooms;
-        public int NormalVisited = -1, EliteVisited = -1;
-        public ModelId? LastNormal, LastElite;
+        public int NormalVisited = -1, EliteVisited = -1, VocabGen = -1;
+        public ulong HistoryHash;
         public readonly List<(int vocabId, int slot, float count, float inBag, float prob)> Entries = new(32);
     }
 
     [ThreadStatic] static EncPoolCache? _encPoolCache;
+
+    internal static void InvalidateThreadCaches() => _encPoolCache = null;
+
+    static ulong HashEncounters(IReadOnlyList<EncounterModel> normal, int nv, IReadOnlyList<EncounterModel> elite, int ev)
+    {
+        ulong h = 0xCBF29CE484222325UL;
+        h = unchecked((h ^ (uint)nv) * 0x100000001B3UL);
+        for (int i = 0; i < nv; i++)
+            h = unchecked((h ^ (uint)normal[i].Id.GetHashCode()) * 0x100000001B3UL);
+        h = unchecked((h ^ (uint)ev) * 0x100000001B3UL);
+        for (int i = 0; i < ev; i++)
+            h = unchecked((h ^ (uint)elite[i].Id.GetHashCode()) * 0x100000001B3UL);
+        return h;
+    }
 
     void EncounterPool(RunState s)
     {
@@ -132,12 +146,12 @@ public sealed partial class Observation
             if (RoomsField.GetValue(s.Act) is not MegaCrit.Sts2.Core.Rooms.RoomSet rs) return;
             int nv = Math.Min(rs.normalEncountersVisited, rs.normalEncounters.Count);
             int ev = Math.Min(rs.eliteEncountersVisited, rs.eliteEncounters.Count);
-            ModelId? lastNId = nv > 0 ? rs.normalEncounters[nv - 1].Id : null;
-            ModelId? lastEId = ev > 0 ? rs.eliteEncounters[ev - 1].Id : null;
+            int vgen = Vocab.LoadGen;
+            ulong histHash = HashEncounters(rs.normalEncounters, nv, rs.eliteEncounters, ev);
             var cache = _encPoolCache ??= new EncPoolCache();
             if (!ReferenceEquals(cache.Act, s.Act) || !ReferenceEquals(cache.Rooms, rs)
                 || cache.NormalVisited != nv || cache.EliteVisited != ev
-                || !Equals(cache.LastNormal, lastNId) || !Equals(cache.LastElite, lastEId))
+                || cache.VocabGen != vgen || cache.HistoryHash != histHash)
             {
                 cache.Entries.Clear();
                 int nWeak = WeakCount?.GetValue(s.Act) is int w ? w : 0;
@@ -178,7 +192,7 @@ public sealed partial class Observation
                 Build3(elitePool, 2, elite, Bag(elitePool, elite), elite.LastOrDefault());
                 cache.Act = s.Act; cache.Rooms = rs;
                 cache.NormalVisited = nv; cache.EliteVisited = ev;
-                cache.LastNormal = lastNId; cache.LastElite = lastEId;
+                cache.VocabGen = vgen; cache.HistoryHash = histHash;
             }
             var entries = cache.Entries;
             for (int i = 0; i < entries.Count; i++)

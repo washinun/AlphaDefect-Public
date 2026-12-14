@@ -1,0 +1,26 @@
+[project]
+name = "alphadefect"
+version = "0.115.0"
+description = "Reinforcement-learning agents for Slay the Spire 2"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "torch>=2.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["game-v0.115.0/tests"]
+pythonpath = ["game-v0.115.0/python"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 160
+extend-exclude = ["game-v0.111.0", "game-v0.114.0", "rust-engine", "out", "colab"]

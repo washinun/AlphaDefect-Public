@@ -30,6 +30,17 @@ public static class PerfPatches
     static readonly AccessTools.FieldRef<CombatState, List<Creature>> AlliesRef = AccessTools.FieldRefAccess<CombatState, List<Creature>>("_allies");
     static readonly AccessTools.FieldRef<CombatState, List<Creature>> EnemiesRef = AccessTools.FieldRefAccess<CombatState, List<Creature>>("_enemies");
 
+    /// <summary>
+    /// Clear all thread-static caches after in-place HeapSnapshot.Restore(), Branch.Apply(), or session boundaries.
+    /// ClonePolicy.SkipStatic skips [ThreadStatic] fields while Restore() mutates live game objects in place.
+    /// </summary>
+    public static void InvalidateThreadCaches()
+    {
+        _lastCs = null;
+        _lastCache = null;
+        HookListenerPool.InvalidateThreadCaches();
+    }
+
     public static void Install(Harmony h)
     {
         void P(string prop, string prefix) =>
@@ -266,6 +277,7 @@ public static class HookListenerPool
         public ListenerSlot() { Array.Fill(FilteredEpoch, -1); }
 
         [ThreadStatic] static AbstractModel[]? _filterScratch;
+        internal static void ClearScratch() => _filterScratch = null;
 
         public AbstractModel[] GetFiltered(int hookId)
         {
@@ -298,6 +310,15 @@ public static class HookListenerPool
     [ThreadStatic] static ListenerSlot? _run;
     static MethodInfo? _combatIterOrig;
     static MethodInfo? _runIterOrig;
+
+    internal static void InvalidateThreadCaches()
+    {
+        _combat = null;
+        _run = null;
+        ListenerSlot.ClearScratch();
+        StepMutationGen++;
+        HookDispatchFilter.ActiveHookSlot = 0;
+    }
 
     internal static void Install(Harmony h)
     {
@@ -616,7 +637,8 @@ static class HookDispatchFilter
             var visited = new HashSet<MethodBase>();
             void Scan(MethodBase mb, int depth)
             {
-                if (depth > 3 || !visited.Add(mb)) return;
+                if (depth > 3) { unsafeCast = true; return; }
+                if (!visited.Add(mb)) return;
                 List<CodeInstruction> insns;
                 try { insns = PatchProcessor.GetCurrentInstructions(mb); }
                 catch { unsafeCast = true; return; }
@@ -633,13 +655,25 @@ static class HookDispatchFilter
                             callsIter = true;
                         else if (mi.DeclaringType == absType && baseVirtuals.Contains(mi.GetBaseDefinition()))
                             foundVirts.Add(mi.GetBaseDefinition());
-                        else if (mi.DeclaringType == hookType && mi.IsStatic && !mi.ContainsGenericParameters)
+                        else if (mi.DeclaringType == hookType && mi.IsStatic)
                         {
+                            if (mi.ContainsGenericParameters) { unsafeCast = true; continue; }
                             var subAsm = mi.GetCustomAttribute<AsyncStateMachineAttribute>();
-                            MethodBase? subBody = subAsm != null
-                                ? subAsm.StateMachineType.GetMethod("MoveNext", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
-                                : mi;
-                            if (subBody != null) Scan(subBody, depth + 1);
+                            if (subAsm != null) { unsafeCast = true; continue; }
+                            Scan(mi, depth + 1);
+                        }
+                        else if (mi.DeclaringType != absType && mi.DeclaringType != hookType
+                            && mi.DeclaringType?.Assembly == hookType.Assembly)
+                        {
+                            foreach (var p in mi.GetParameters())
+                            {
+                                var pt = p.ParameterType;
+                                if (pt == absType || pt == typeof(IEnumerable<AbstractModel>))
+                                {
+                                    unsafeCast = true;
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
@@ -647,7 +681,9 @@ static class HookDispatchFilter
             Scan(body, 0);
 
             if (!callsIter) continue;
-            if (!unsafeCast && foundVirts.Count > 0 && virtsList.Count < MaxHooks)
+            // Method-level Prefix/Finalizer only brackets up to the first yielding await on async methods;
+            // never apply a filtered gate to async Hook.* methods so continuations cannot run under a wrong mask.
+            if (!isAsync && !unsafeCast && foundVirts.Count > 0 && virtsList.Count < MaxHooks)
             {
                 int id = virtsList.Count;
                 var arr = foundVirts.ToArray();
@@ -655,7 +691,7 @@ static class HookDispatchFilter
                 var gt = GateType(id);
                 h.Patch(hm, prefix: new HarmonyMethod(gt.GetMethod("Pre")!), finalizer: new HarmonyMethod(gt.GetMethod("Final")!));
                 patchedFilter++;
-                if (diag) Console.Error.WriteLine($"[hook-filter] #{id,3} {(isAsync ? "async" : "sync ")} Hook.{hm.Name} -> {string.Join(", ", arr.Select(v => v.Name))}");
+                if (diag) Console.Error.WriteLine($"[hook-filter] #{id,3} sync  Hook.{hm.Name} -> {string.Join(", ", arr.Select(v => v.Name))}");
             }
             else
             {

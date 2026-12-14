@@ -94,7 +94,7 @@ public sealed partial class Observation
             MelodyOf = null; Melody[0] = Melody[1] = Melody[2] = null;
             FoesOf = null; FoesMe = null; AliveFoes.Clear(); AliveFoesValid = false;
             HittableFoesOf = null; HittableFoesMe = null; HittableFoes.Clear(); HittableFoesValid = false;
-            HistoryOf = null; HistoryMe = null;
+            HistoryOf = null; HistoryMe = null; History.Reset();
             DeckIdsOf = null; DeckIds.Clear();
         }
     }

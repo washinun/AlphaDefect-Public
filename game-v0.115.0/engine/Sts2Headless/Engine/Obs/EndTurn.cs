@@ -43,7 +43,7 @@ public sealed partial class Observation
                                            // 格式 29（R3-格式29规格.md 第四节）：这一步在预演之外已经掉的血、直接打死的敌人、新加的荆棘、挂上 THE_GAMBIT、打出的牌
                                            float SelfLoss = 0, IReadOnlyCollection<Creature>? Dead = null, float Thorns = 0, bool Gambit = false, CardModel? Played = null);
     /// <summary>F113：这回合结束会因为佩尔之眼（本回合一张牌都没打）多一个回合。出牌候选打出一张牌就没有这个额外回合，改用 _lossAfterNoExtra。</summary>
-    static bool PaelsExtraTurn;
+    [ThreadStatic] static bool PaelsExtraTurn;
     /// <summary>F113：现在有佩尔之眼的额外回合时，“打出一张牌、额外回合没了”的回合结束预演（出牌候选的 10 用）。</summary>
     LossAfterFn? _lossAfterNoExtra;
     /// <summary>格式 23：这个候选做完之后某个敌人的攻击怎么变（见 Fx23）：每段的基础伤害加 Add（力量的增减、玩家身上的感染，加法项），
@@ -1047,7 +1047,6 @@ public sealed partial class Observation
                 }
                 if (opts.Count > 0) items.Add(opts);
             }
-            Preview(playable.FirstOrDefault() ?? null!, null);
             foreach (var c in playable) Preview(c, null);
             int K = kOn ? Math.Min(kcap, items.Count) : 0;
             return KnapX(items, energy, stars, A, A0, freeMax, kvN, aimOn ? 1 : 0, K, chains ? 1 : 0);

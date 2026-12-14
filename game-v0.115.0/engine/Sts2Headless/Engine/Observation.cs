@@ -129,7 +129,15 @@ public sealed partial class Observation
         // 本次 Encode 的记忆化（Memo.cs）：开头启用、结尾清空，不跨帧
         MemoBegin();
         try { EncodeBody(run, d, labels); }
-        finally { MemoEnd(); }
+        finally
+        {
+            ClearFormatFlags();
+            _sel = null;
+            _sc.Index.Clear();
+            _sc.Route.Clear();
+            _sc.DrawSort.Clear();
+            MemoEnd();
+        }
     }
 
     void EncodeBody(RunSession run, Decision d, bool labels)
@@ -137,9 +145,7 @@ public sealed partial class Observation
         var s = RunSession.State;
         var me = s.Players[0];
         int fmt = FormatOverride ?? FormatFor(me.Character);
-        V20 = fmt >= 20; V21 = fmt >= 21; V22 = fmt is 22 or 28 or 29; V23 = fmt is 23 or 24 or 25 or 26 or 27 or 28 or 29; V24 = fmt is 24 or 25 or 26 or 27 or 28 or 29; V25 = fmt is 25 or 26 or 27 or 28 or 29; V26 = fmt is 26 or 27 or 28 or 29; V27 = fmt is 27 or 28 or 29;
-        V29 = fmt >= 29;    // 格式 29（Format.cs FormatAll）：格式 28 的全部内容加本次修正
-        F113 = fmt is 25 or 26 or 27 or 28 or 29 || (fmt != 24 && !NoFix113);     // v0.113.0 的观测修正：格式 24 冻结，其余都打开（见 Format.cs）     // 格式 23 由 21 分出，不含 22；格式 24 含 23，格式 25 含 24（见 Format.cs）
+        SetFormatFlags(fmt);
         bool inCombat = CombatManager.Instance.IsInProgress && me.PlayerCombatState != null;
         _bridgePool =!inCombat && d.Kind == DecisionKind.Event ? BridgePool(me) : null;
 
@@ -187,8 +193,6 @@ public sealed partial class Observation
         if (Privileged && FutureContent && !run.CombatOnly && !inCombat && d.Kind is not (DecisionKind.Combat or DecisionKind.GameOver or DecisionKind.Stuck)) EmitFuture(s);
         if (Privileged && Oracle && !run.CombatOnly && !inCombat && d.Kind is not (DecisionKind.Combat or DecisionKind.GameOver or DecisionKind.Stuck)) EmitOracle(s, me);     // 预知记录（决策记录 280）
         FillHeader(run, d, s, me, inCombat, fmt);
-        V20 = V21 = V22 = V23 = V24 = V25 = V26 = V27 = V29 = F113 = false;
-        _sel = null;
     }
 
     void Begin() { Array.Clear(_f); Array.Clear(_p); Array.Clear(_x); Array.Clear(_y); }

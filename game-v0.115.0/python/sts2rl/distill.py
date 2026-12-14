@@ -46,7 +46,7 @@ class DistillBuffer:
         for s in range(0, len(label), 512):
             idx = np.arange(s, min(len(label), s + 512))
             with torch.autocast(device.type, dtype=torch.bfloat16, enabled=bf16 and device.type == "cuda"):
-                logits, _ = net(collate_ragged(view.select(idx)).to(device))
+                logits, _ = net(collate_ragged(view.select(idx), attend=net.cfg.macro_attend).to(device))
             out.append(logits.float().argmax(-1).cpu().numpy())
         return np.concatenate(out) == label
 
@@ -94,7 +94,7 @@ class DistillBuffer:
             idx = pick[which == ci] - base[which == ci]
             c = self.chunks[ci]
             parts.append(c["view"].select(idx)); labels.append(c["label"][idx]); weights.append(c["weight"][idx]); changed.append(c["changed"][idx])
-        b = collate_ragged(Ragged.concat(parts)).to(device)
+        b = collate_ragged(Ragged.concat(parts), attend=net.cfg.macro_attend).to(device)
         y = torch.from_numpy(np.concatenate(labels)).to(device)
         w = torch.from_numpy(np.concatenate(weights)).to(device)
         ch = np.concatenate(changed)

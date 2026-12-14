@@ -57,7 +57,7 @@ public sealed partial class Observation
     /// <summary>包 1 → 包 3、包 4、包 5：回合预演（期望口径、主调用）的拆分输出：最大生命损失（G28）、下回合开局的格挡（G21/G70）、
     /// 手牌回合末自伤（G08、G36）、敌人回合末自伤（G36 等）。包 1 在每次 EndTurnPreview 末尾写 Et29Last。</summary>
     internal struct Et29 { public float MaxHpLoss, NextTurnBlock, HandLoss, FoeLoss; }
-    static Et29 Et29Last;
+    [ThreadStatic] static Et29 Et29Last;
     /// <summary>AddCombat 在主调用 EndTurnPreview 之后立刻拷贝 Et29Last（之后的转身、无额外回合两次调用会覆盖 Et29Last）。</summary>
     Et29 _et29;
     /// <summary>EncodeBody 里 = run.Selecting（包 3 的选牌候选用），结尾清空。</summary>

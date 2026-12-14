@@ -33,8 +33,8 @@ from .model import packed_meta
 
 
 class SearchKL:
-    def __init__(self, label_dir: str, batch: int, buffer: int, max_age: int, min_n: int, packed: bool, device, seed: int = 0):
-        self.dir, self.batch, self.max_age, self.min_n, self.packed, self.device = label_dir, batch, max_age, min_n, packed, device
+    def __init__(self, label_dir: str, batch: int, buffer: int, max_age: int, min_n: int, packed: bool, device, seed: int = 0, attend: bool | None = None):
+        self.dir, self.batch, self.max_age, self.min_n, self.packed, self.device, self.attend = label_dir, batch, max_age, min_n, packed, device, attend
         self.buf: deque = deque(maxlen=buffer)
         self.lock = threading.Lock()
         self.offsets: dict[str, int] = {}
@@ -108,7 +108,7 @@ class SearchKL:
                     time.sleep(5.0)
                     continue
                 obs = [parse(raw) for raw, _, _ in items]
-                bt = collate_ragged(Ragged.from_obs(obs, np.full(len(obs), MODE_RUN)))
+                bt = collate_ragged(Ragged.from_obs(obs, np.full(len(obs), MODE_RUN)), attend=self.attend)
                 d = dict(bt.__dict__)
                 if self.packed:
                     d.update(packed_meta(bt.core_idx, bt.core_mask))

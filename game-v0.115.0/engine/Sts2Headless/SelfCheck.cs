@@ -98,10 +98,11 @@ public static class SelfCheck
         // 4. 冒烟
         int missingBefore = Vocab.Missing.Count;
         string[] encs = { "weak", "regular", "elite", "boss" };
+        int charIdx = 0;
         foreach (var c in Chars)
         {
             int frames = 0, errors = 0, stuck = 0, games = 0;
-            var rng = new Random(c.GetHashCode() & 0xFFFF);
+            var rng = new Random(0x5E1F + charIdx++);
             void Play(Func<RunSession> start, int maxSteps)
             {
                 games++;

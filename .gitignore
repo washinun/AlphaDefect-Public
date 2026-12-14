@@ -5,8 +5,24 @@ obj/
 __pycache__/
 *.pyc
 out/
-# downloaded network files (they are release assets; see weights/README.md)
+# downloaded network files and model weights (release assets; see weights/README.md)
 weights/files*/
 weights/teachers/
-# local colab archives (contain game files or temporary code zips)
-colab/*.zip
+*.pt
+*.pth
+*.onnx
+
+# proprietary game binaries and local archives
+*.dll
+*.exe
+*.pck
+*.zip
+*.7z
+
+# local-only colab workflows and personal launchers
+colab/
+run_advisor.bat
+
+# OS metadata
+.DS_Store
+Thumbs.db

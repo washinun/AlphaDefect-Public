@@ -125,6 +125,7 @@ class Runner:
         self.P = X.PimcParams(tau=a.tau, k=a.k, sims0=a.sims0, rounds=a.rounds, leaf=a.leaf, z=a.z)
         log = open(os.path.join(a.out, f"engine_s{a.k_shard}.log"), "ab")
         dll = Path(a.dll)
+        self._dll, self._log = dll, log
         self.real = _Process(dll, log)
         self.workers = [] if a.no_search else [_Process(dll, log) for _ in range(a.procs)]
         self.rng = np.random.default_rng(1000003 * (a.policy_seed or 0) + a.k_shard)
@@ -159,9 +160,39 @@ class Runner:
                     pass
         self.wroot = [None] * len(self.workers)
 
+    def _respawn_worker(self, j: int) -> None:
+        from sts2env.env import _Process
+        old = self.workers[j]
+        if self.sel is not None:
+            try:
+                self.sel.unregister(old.p.stdout)
+            except Exception:
+                pass
+        old.close()
+        self.workers[j] = _Process(self._dll, self._log)
+        self.wroot[j] = None
+        if self.sel is not None:
+            self.sel.register(self.workers[j].p.stdout, selectors.EVENT_READ, j)
+
     def close(self):
+        if self.sel is not None:
+            try:
+                self.sel.close()
+            except Exception:
+                pass
+            self.sel = None
+        if hasattr(self.ev, "close"):
+            try:
+                self.ev.close()
+            except Exception:
+                pass
         for w in [self.real, *self.workers]:
             w.close()
+        if getattr(self, "_log", None) is not None:
+            try:
+                self._log.close()
+            except Exception:
+                pass
 
     def recv(self, w):
         from sts2env.env import EngineError
@@ -254,15 +285,30 @@ class Runner:
 
     def _dispatch(self, j: int, w: dict, base: dict, hist: list[int], left0: float) -> None:
         w.update(left=left0, steps=0, frame=None)
+        if self.workers[j].p.poll() is not None:
+            self._respawn_worker(j)
         reqs = self._world_reqs(j, w, base, hist)
         w["skip"] = len(reqs) - 1
-        for r in reqs:
-            self.workers[j].send(r)
+        try:
+            for r in reqs:
+                self.workers[j].send(r)
+        except OSError:
+            self._respawn_worker(j)
+            reqs = self._world_reqs(j, w, base, hist)
+            w["skip"] = len(reqs) - 1
+            for r in reqs:
+                self.workers[j].send(r)
 
     def _take(self, j: int, w: dict) -> str:
         """读第 j 个进程的一个回复。返回 "skip"（跟根的回复，已丢掉）、"dead"（这个世界作废，回复已读完）、"frame"（w["frame"] 已更新）。"""
         o, _, err = self.recv(self.workers[j])
         self.stat["replies"] += 1
+        dead_proc = err is not None and (self.workers[j].p.poll() is not None or "引擎进程已退出" in err or "非法的帧长度" in err)
+        if dead_proc:
+            self._respawn_worker(j)
+            w["skip"] = 0
+            w["error"] = err
+            return "dead"
         if w["skip"] > 0:
             w["skip"] -= 1
             if err:
@@ -462,7 +508,8 @@ class Runner:
             greedy = int(np.argmax(p))
             act = greedy
             if not a.no_search and n > 1 and self.gated(p):
-                dec_seed = (hash((item["id"], nsteps, a.policy_seed or 0)) & 0x3FFFFFFF)
+                import zlib
+                dec_seed = zlib.crc32(f"{item['id']}:{nsteps}:{a.policy_seed or 0}".encode("utf-8")) & 0x3FFFFFFF
                 res = self.search(base, hist, o, p, dec_seed)
                 act = res["best"]
                 nsearch += 1

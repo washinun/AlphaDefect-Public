@@ -562,23 +562,63 @@ class TrainConfig:
 
     @staticmethod
     def from_args(argv: list[str] | None = None) -> "TrainConfig":
+        import types
+        import typing
+
+        def _parse_bool(s: str) -> bool:
+            v = s.strip().lower()
+            if v in ("1", "true", "t", "yes", "y", "on"):
+                return True
+            if v in ("0", "false", "f", "no", "n", "off"):
+                return False
+            raise argparse.ArgumentTypeError(f"布尔值无效: {s!r}（请用 true/false）")
+
+        def _converter(ann: object, default: object):
+            origin = typing.get_origin(ann)
+            args = typing.get_args(ann)
+            if origin in (typing.Union, types.UnionType):
+                non_none = [t for t in args if t is not type(None)]
+                if len(non_none) == 1:
+                    inner = _converter(non_none[0], None)
+                    return lambda s, _f=inner: None if s.strip().lower() in ("none", "null", "") else _f(s)
+            if ann is bool or isinstance(default, bool):
+                return _parse_bool
+            if ann in (int, float, str):
+                return ann
+            if origin in (dict, list, tuple) or isinstance(default, (dict, list, tuple)):
+                if origin is tuple or isinstance(default, tuple):
+                    return lambda s: tuple(json.loads(s))
+                return json.loads
+            if default is not None and isinstance(default, (int, float, str)):
+                return type(default)
+            return str
+
         cfg = TrainConfig()
         p = argparse.ArgumentParser(description="战斗课程 + 整局 PPO（角色见 --character）")
         p.add_argument("--config", help="JSON 配置文件（命令行参数优先）")
+        t_hints = typing.get_type_hints(TrainConfig)
+        m_hints = typing.get_type_hints(ModelConfig)
+        t_fields = {f.name for f in dataclasses.fields(TrainConfig) if f.name != "model"}
+        m_fields = {f.name for f in dataclasses.fields(ModelConfig)}
         for f in dataclasses.fields(TrainConfig):
             if f.name == "model":
                 continue
-            p.add_argument("--" + f.name.replace("_", "-"), type=type(getattr(cfg, f.name)), default=None)
+            p.add_argument("--" + f.name.replace("_", "-"), type=_converter(t_hints.get(f.name), getattr(cfg, f.name)), default=None)
         for f in dataclasses.fields(ModelConfig):
-            p.add_argument("--model-" + f.name.replace("_", "-"), type=type(getattr(cfg.model, f.name)), default=None)
+            p.add_argument("--model-" + f.name.replace("_", "-"), type=_converter(m_hints.get(f.name), getattr(cfg.model, f.name)), default=None)
         a = p.parse_args(argv)
         if a.config:
-            raw = json.load(open(a.config, encoding="utf-8"))
+            with open(a.config, encoding="utf-8") as fh:
+                raw = json.load(fh)
             for k, v in raw.items():
                 if k == "model":
                     for mk, mv in v.items():
+                        if mk not in m_fields:
+                            raise ValueError(f"配置文件未知的 model 字段: {mk!r}")
                         setattr(cfg.model, mk, mv)
                 else:
+                    if k not in t_fields:
+                        raise ValueError(f"配置文件未知字段: {k!r}")
                     setattr(cfg, k, v)
         for k, v in vars(a).items():
             if v is None or k == "config":

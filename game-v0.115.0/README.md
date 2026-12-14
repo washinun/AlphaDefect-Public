@@ -34,3 +34,25 @@ This folder is `game-v0.114.0/` adapted to v0.115.0.
 | `glow27_probe.py` (Fool, 60 fights) | Red 957/957, Gold 1,980/1,980 (0 disagreements) |
 | State cloning (`clone-test`) | `roundtrip combat` 30 fights (654 frames) 0 differ; `roundtrip run` 12 runs (796 frames) 0 differ; `audit combat` 12 fights PASS |
 | Released checkpoints (all 5 in `weights/`) | All load with feature-name realignment (`1195 → 1201` / `1072 → 1201`), identical with or without stored `content_names` |
+
+## Additional v0.115.0 improvements
+
+- **Clean-room engine & RL throughput optimizations (`PerfPatches.cs`, `Engine/Obs/`, `sts2rl/`).** Adds clean-room `HookListenerPool` (freeze + O(1) structural step stamp), synchronous `HookDispatchFilter`, `ModelIdCache`, per-frame observation memoization, fast-path `Server.cs` step parsing, and actor/learner transfer optimizations (`torch.compile` tail-batch eager fallback).
+- **Correctness & Windows portability hardening.** Explicit thread-static cache invalidation on `HeapSnapshot.Restore()`, `Branch.Apply()`, and `RunSession` boundaries; `[ThreadStatic]` observation format flags with `finally` cleanup; `Branch.Apply` `PlayerOdds` RNG rebinding; PPO zero-weight & Fused Adam resume guards; Windows native `VecEnv.recv_ready()` and `$(USERPROFILE)` MSBuild fallback.
+- **Japanese real-game advisor (`tools/ja_advisor.py`).** Synchronizes a headless v0.115.0 engine with a retail run seed for step-by-step Japanese recommendations (`play` mode) or full-run Markdown walkthroughs (`solve` mode).
+
+## Building and running
+
+See the root [README](../README.md) and [NOTICE](../NOTICE.md) for prerequisites, game file extraction, and third-party licensing notes.
+
+```bash
+# Build headless engine (pass -p:Sts2GameDir=... if your v0.115.0 game files are outside ~/.local/share/sls2/game/v0.115.0)
+(cd game-v0.115.0/engine/Sts2Headless && dotnet build -c Release -p:Sts2GameVersion=v0.115.0)
+dotnet game-v0.115.0/engine/Sts2Headless/bin/Release/net9.0/Sts2Headless.dll selfcheck
+
+# Run pure-Python unit tests (no game binaries required)
+pytest game-v0.115.0/tests
+
+# Run Japanese advisor
+python3 -I game-v0.115.0/tools/ja_advisor.py
+```

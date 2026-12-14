@@ -1,0 +1,3868 @@
+{
+"source": "https://spire-codex.com/api/runs/metrics/cards?bracket=solo:a10:v0.115.0&character=FOOL",
+"fetched": "2026-12-12 23:50",
+"data_through": "2026-12-12 06:19:57.674000",
+"bracket": "solo:a10:v0.115.0",
+"character": "FOOL",
+"character_runs": 450,
+"character_wins": 50,
+"rows": [
+{
+"id": "ACCELERANT",
+"offered": 1,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+null,
+0.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "ADRENALINE",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "AFTERLIFE",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 100.0,
+"win_rate_ci": [
+20.7,
+100.0
+],
+"lift": null,
+"lift_n": 1,
+"tier": "C"
+},
+{
+"id": "ALCHEMIZE",
+"offered": 30,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 20.0,
+"win_rate_ci": [
+3.6,
+62.4
+],
+"lift": null,
+"lift_n": 5,
+"tier": "C"
+},
+{
+"id": "ALL_IS_WELL",
+"offered": 246,
+"picked": 29,
+"pick_rate": 11.8,
+"pick_rate_by_act": [
+12.8,
+10.8,
+10.6
+],
+"win_rate": 20.9,
+"win_rate_ci": [
+11.4,
+35.2
+],
+"lift": -8.9,
+"lift_n": 43,
+"tier": "C"
+},
+{
+"id": "ANGER",
+"offered": 6,
+"picked": 1,
+"pick_rate": 16.7,
+"pick_rate_by_act": [
+33.3,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "ANGUISH",
+"offered": 198,
+"picked": 28,
+"pick_rate": 14.1,
+"pick_rate_by_act": [
+11.9,
+23.9,
+7.7
+],
+"win_rate": 27.3,
+"win_rate_ci": [
+15.1,
+44.2
+],
+"lift": -1.6,
+"lift_n": 33,
+"tier": "B"
+},
+{
+"id": "ARCHERY",
+"offered": 69,
+"picked": 30,
+"pick_rate": 43.5,
+"pick_rate_by_act": [
+45.9,
+37.0,
+60.0
+],
+"win_rate": 12.9,
+"win_rate_ci": [
+5.1,
+28.9
+],
+"lift": -23.3,
+"lift_n": 31,
+"tier": "D"
+},
+{
+"id": "ARMAMENTS",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "ARROW_STAB",
+"offered": 493,
+"picked": 25,
+"pick_rate": 5.1,
+"pick_rate_by_act": [
+6.8,
+3.8,
+0.0
+],
+"win_rate": 3.8,
+"win_rate_ci": [
+0.7,
+18.9
+],
+"lift": -20.8,
+"lift_n": 26,
+"tier": "D"
+},
+{
+"id": "AUTOMATION",
+"offered": 30,
+"picked": 2,
+"pick_rate": 6.7,
+"pick_rate_by_act": [
+6.7,
+10.0,
+0.0
+],
+"win_rate": 42.9,
+"win_rate_ci": [
+15.8,
+75.0
+],
+"lift": null,
+"lift_n": 7,
+"tier": "C"
+},
+{
+"id": "BARRICADE",
+"offered": 3,
+"picked": 2,
+"pick_rate": 66.7,
+"pick_rate_by_act": [
+null,
+66.7,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "BEAM_CELL",
+"offered": 3,
+"picked": 1,
+"pick_rate": 33.3,
+"pick_rate_by_act": [
+0.0,
+50.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "BEAT_DOWN",
+"offered": 33,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "BEGONE",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "BLOSSOM_SHOT",
+"offered": 194,
+"picked": 40,
+"pick_rate": 20.6,
+"pick_rate_by_act": [
+24.2,
+19.6,
+7.1
+],
+"win_rate": 18.8,
+"win_rate_ci": [
+10.2,
+31.9
+],
+"lift": -8.8,
+"lift_n": 48,
+"tier": "C"
+},
+{
+"id": "BLOT_OUT_THE_SKY",
+"offered": 194,
+"picked": 16,
+"pick_rate": 8.2,
+"pick_rate_by_act": [
+11.1,
+5.6,
+4.3
+],
+"win_rate": 23.8,
+"win_rate_ci": [
+10.6,
+45.1
+],
+"lift": -3.6,
+"lift_n": 21,
+"tier": "C"
+},
+{
+"id": "BLUDGEON",
+"offered": 1,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+null,
+0.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "BOUNCE",
+"offered": 68,
+"picked": 27,
+"pick_rate": 39.7,
+"pick_rate_by_act": [
+35.1,
+40.9,
+55.6
+],
+"win_rate": 21.9,
+"win_rate_ci": [
+11.0,
+38.8
+],
+"lift": -13.0,
+"lift_n": 32,
+"tier": "C"
+},
+{
+"id": "BOW_SMACK",
+"offered": 498,
+"picked": 35,
+"pick_rate": 7.0,
+"pick_rate_by_act": [
+10.6,
+2.1,
+2.7
+],
+"win_rate": 9.5,
+"win_rate_ci": [
+3.8,
+22.1
+],
+"lift": -15.6,
+"lift_n": 42,
+"tier": "D"
+},
+{
+"id": "BRACE",
+"offered": 187,
+"picked": 38,
+"pick_rate": 20.3,
+"pick_rate_by_act": [
+25.3,
+18.5,
+8.8
+],
+"win_rate": 14.9,
+"win_rate_ci": [
+7.4,
+27.7
+],
+"lift": -14.3,
+"lift_n": 47,
+"tier": "D"
+},
+{
+"id": "BRIGHTEN_UP",
+"offered": 72,
+"picked": 29,
+"pick_rate": 40.3,
+"pick_rate_by_act": [
+34.9,
+46.4,
+100.0
+],
+"win_rate": 34.4,
+"win_rate_ci": [
+20.4,
+51.7
+],
+"lift": -3.1,
+"lift_n": 32,
+"tier": "B"
+},
+{
+"id": "BUNDLE_OF_JOY",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "BURNING_PACT",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "CALAMITY",
+"offered": 23,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "CALCULATED_GAMBLE",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+null,
+50.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "CASCADE",
+"offered": 0,
+"picked": 0,
+"pick_rate": null,
+"pick_rate_by_act": [
+null,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "CATASTROPHE",
+"offered": 31,
+"picked": 1,
+"pick_rate": 3.2,
+"pick_rate_by_act": [
+0.0,
+10.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "CHARGE",
+"offered": 3,
+"picked": 1,
+"pick_rate": 33.3,
+"pick_rate_by_act": [
+100.0,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "CHARGE_BATTERY",
+"offered": 4,
+"picked": 3,
+"pick_rate": 75.0,
+"pick_rate_by_act": [
+100.0,
+66.7,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+49.0
+],
+"lift": null,
+"lift_n": 4,
+"tier": "D"
+},
+{
+"id": "CHO_BARBS",
+"offered": 531,
+"picked": 129,
+"pick_rate": 24.3,
+"pick_rate_by_act": [
+27.4,
+22.9,
+15.4
+],
+"win_rate": 14.2,
+"win_rate_ci": [
+9.5,
+20.7
+],
+"lift": -12.6,
+"lift_n": 148,
+"tier": "D"
+},
+{
+"id": "CHO_CHORUS",
+"offered": 64,
+"picked": 14,
+"pick_rate": 21.9,
+"pick_rate_by_act": [
+23.3,
+17.6,
+25.0
+],
+"win_rate": 23.8,
+"win_rate_ci": [
+10.6,
+45.1
+],
+"lift": -5.6,
+"lift_n": 21,
+"tier": "C"
+},
+{
+"id": "CHO_FIRM",
+"offered": 516,
+"picked": 215,
+"pick_rate": 41.7,
+"pick_rate_by_act": [
+51.1,
+30.1,
+24.4
+],
+"win_rate": 13.5,
+"win_rate_ci": [
+9.6,
+18.7
+],
+"lift": -12.4,
+"lift_n": 215,
+"tier": "D"
+},
+{
+"id": "CHO_KI",
+"offered": 189,
+"picked": 86,
+"pick_rate": 45.5,
+"pick_rate_by_act": [
+45.5,
+54.9,
+26.9
+],
+"win_rate": 16.5,
+"win_rate_ci": [
+10.3,
+25.4
+],
+"lift": -12.1,
+"lift_n": 91,
+"tier": "C"
+},
+{
+"id": "CHO_LIMBS",
+"offered": 187,
+"picked": 92,
+"pick_rate": 49.2,
+"pick_rate_by_act": [
+50.0,
+50.0,
+45.9
+],
+"win_rate": 23.7,
+"win_rate_ci": [
+16.2,
+33.2
+],
+"lift": -8.7,
+"lift_n": 93,
+"tier": "B"
+},
+{
+"id": "CHO_READY",
+"offered": 542,
+"picked": 146,
+"pick_rate": 26.9,
+"pick_rate_by_act": [
+32.1,
+25.0,
+14.3
+],
+"win_rate": 12.9,
+"win_rate_ci": [
+8.6,
+18.9
+],
+"lift": -12.7,
+"lift_n": 163,
+"tier": "D"
+},
+{
+"id": "CODA",
+"offered": 62,
+"picked": 20,
+"pick_rate": 32.3,
+"pick_rate_by_act": [
+28.6,
+23.8,
+83.3
+],
+"win_rate": 45.5,
+"win_rate_ci": [
+26.9,
+65.3
+],
+"lift": 5.6,
+"lift_n": 22,
+"tier": "A"
+},
+{
+"id": "COLD_SNAP",
+"offered": 2,
+"picked": 2,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 50.0,
+"win_rate_ci": [
+9.5,
+90.5
+],
+"lift": null,
+"lift_n": 2,
+"tier": "C"
+},
+{
+"id": "COLOSSUS",
+"offered": 0,
+"picked": 0,
+"pick_rate": null,
+"pick_rate_by_act": [
+null,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "COMPACT",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "CONFLAGRATION",
+"offered": 0,
+"picked": 0,
+"pick_rate": null,
+"pick_rate_by_act": [
+null,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "COOLHEADED",
+"offered": 3,
+"picked": 2,
+"pick_rate": 66.7,
+"pick_rate_by_act": [
+0.0,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "CREATIVE_AI",
+"offered": 0,
+"picked": 0,
+"pick_rate": null,
+"pick_rate_by_act": [
+null,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "CRUSH_UNDER",
+"offered": 3,
+"picked": 2,
+"pick_rate": 66.7,
+"pick_rate_by_act": [
+50.0,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "DAGGER_SPRAY",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+100.0,
+0.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "DARK_SHACKLES",
+"offered": 17,
+"picked": 1,
+"pick_rate": 5.9,
+"pick_rate_by_act": [
+0.0,
+25.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+49.0
+],
+"lift": null,
+"lift_n": 4,
+"tier": "D"
+},
+{
+"id": "DEEP_STRETCH",
+"offered": 512,
+"picked": 99,
+"pick_rate": 19.3,
+"pick_rate_by_act": [
+17.6,
+22.6,
+19.1
+],
+"win_rate": 18.3,
+"win_rate_ci": [
+12.0,
+26.8
+],
+"lift": -9.8,
+"lift_n": 104,
+"tier": "C"
+},
+{
+"id": "DEFY",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "DISCOVERY",
+"offered": 25,
+"picked": 1,
+"pick_rate": 4.0,
+"pick_rate_by_act": [
+0.0,
+11.1,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+32.4
+],
+"lift": null,
+"lift_n": 8,
+"tier": "D"
+},
+{
+"id": "DISLIKE_YOU",
+"offered": 187,
+"picked": 67,
+"pick_rate": 35.8,
+"pick_rate_by_act": [
+39.6,
+37.9,
+13.0
+],
+"win_rate": 13.0,
+"win_rate_ci": [
+7.2,
+22.3
+],
+"lift": -16.5,
+"lift_n": 77,
+"tier": "D"
+},
+{
+"id": "DODGE_AND_ROLL",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "DOMINATE",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+null,
+50.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "DRAMATIC_ENTRANCE",
+"offered": 25,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+49.0
+],
+"lift": null,
+"lift_n": 4,
+"tier": "D"
+},
+{
+"id": "DREDGE",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "ECHOING_SLASH",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+100.0,
+0.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "ECHO_FORM",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "ECSTASY",
+"offered": 69,
+"picked": 31,
+"pick_rate": 44.9,
+"pick_rate_by_act": [
+50.0,
+34.6,
+66.7
+],
+"win_rate": 22.9,
+"win_rate_ci": [
+12.1,
+39.0
+],
+"lift": -6.3,
+"lift_n": 35,
+"tier": "C"
+},
+{
+"id": "ENCORE",
+"offered": 72,
+"picked": 30,
+"pick_rate": 41.7,
+"pick_rate_by_act": [
+41.0,
+42.9,
+40.0
+],
+"win_rate": 24.2,
+"win_rate_ci": [
+12.8,
+41.0
+],
+"lift": -5.2,
+"lift_n": 33,
+"tier": "C"
+},
+{
+"id": "ENNUI",
+"offered": 74,
+"picked": 24,
+"pick_rate": 32.4,
+"pick_rate_by_act": [
+27.9,
+50.0,
+0.0
+],
+"win_rate": 32.1,
+"win_rate_ci": [
+17.9,
+50.7
+],
+"lift": 1.0,
+"lift_n": 28,
+"tier": "B"
+},
+{
+"id": "ENTROPY",
+"offered": 34,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 33.3,
+"win_rate_ci": [
+6.1,
+79.2
+],
+"lift": null,
+"lift_n": 3,
+"tier": "C"
+},
+{
+"id": "EPIC_RETRIEVAL",
+"offered": 195,
+"picked": 25,
+"pick_rate": 12.8,
+"pick_rate_by_act": [
+20.4,
+3.2,
+6.7
+],
+"win_rate": 13.3,
+"win_rate_ci": [
+5.3,
+29.7
+],
+"lift": -13.9,
+"lift_n": 30,
+"tier": "D"
+},
+{
+"id": "EQUILIBRIUM",
+"offered": 21,
+"picked": 2,
+"pick_rate": 9.5,
+"pick_rate_by_act": [
+9.1,
+14.3,
+0.0
+],
+"win_rate": 14.3,
+"win_rate_ci": [
+4.0,
+39.9
+],
+"lift": null,
+"lift_n": 14,
+"tier": "D"
+},
+{
+"id": "ESCAPE_PLAN",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "ETERNAL_ARMOR",
+"offered": 26,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 75.0,
+"win_rate_ci": [
+30.1,
+95.4
+],
+"lift": null,
+"lift_n": 4,
+"tier": "B"
+},
+{
+"id": "EVIL_EYE",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "EXPLOSIVE_ARROWS",
+"offered": 238,
+"picked": 52,
+"pick_rate": 21.8,
+"pick_rate_by_act": [
+30.7,
+9.2,
+11.1
+],
+"win_rate": 10.9,
+"win_rate_ci": [
+5.4,
+20.9
+],
+"lift": -16.0,
+"lift_n": 64,
+"tier": "D"
+},
+{
+"id": "EXPOSE",
+"offered": 2,
+"picked": 2,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 100.0,
+"win_rate_ci": [
+34.2,
+100.0
+],
+"lift": null,
+"lift_n": 2,
+"tier": "C"
+},
+{
+"id": "FASTEN",
+"offered": 18,
+"picked": 1,
+"pick_rate": 5.6,
+"pick_rate_by_act": [
+0.0,
+14.3,
+0.0
+],
+"win_rate": 25.0,
+"win_rate_ci": [
+8.9,
+53.2
+],
+"lift": null,
+"lift_n": 12,
+"tier": "C"
+},
+{
+"id": "FINESSE",
+"offered": 26,
+"picked": 5,
+"pick_rate": 19.2,
+"pick_rate_by_act": [
+35.7,
+0.0,
+0.0
+],
+"win_rate": 41.7,
+"win_rate_ci": [
+19.3,
+68.0
+],
+"lift": null,
+"lift_n": 12,
+"tier": "B"
+},
+{
+"id": "FISTICUFFS",
+"offered": 24,
+"picked": 1,
+"pick_rate": 4.2,
+"pick_rate_by_act": [
+0.0,
+12.5,
+0.0
+],
+"win_rate": 25.0,
+"win_rate_ci": [
+7.1,
+59.1
+],
+"lift": null,
+"lift_n": 8,
+"tier": "C"
+},
+{
+"id": "FLASH_OF_STEEL",
+"offered": 28,
+"picked": 2,
+"pick_rate": 7.1,
+"pick_rate_by_act": [
+13.3,
+0.0,
+0.0
+],
+"win_rate": 15.4,
+"win_rate_ci": [
+4.3,
+42.2
+],
+"lift": null,
+"lift_n": 13,
+"tier": "D"
+},
+{
+"id": "FLORESCENCE",
+"offered": 52,
+"picked": 13,
+"pick_rate": 25.0,
+"pick_rate_by_act": [
+28.6,
+18.8,
+0.0
+],
+"win_rate": 27.8,
+"win_rate_ci": [
+12.5,
+50.9
+],
+"lift": null,
+"lift_n": 18,
+"tier": "C"
+},
+{
+"id": "GOLD_AXE",
+"offered": 41,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 50.0,
+"win_rate_ci": [
+9.5,
+90.5
+],
+"lift": null,
+"lift_n": 2,
+"tier": "C"
+},
+{
+"id": "GO_FOR_THE_EYES",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+0.0,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "GROWTH",
+"offered": 189,
+"picked": 23,
+"pick_rate": 12.2,
+"pick_rate_by_act": [
+11.4,
+9.8,
+20.8
+],
+"win_rate": 20.0,
+"win_rate_ci": [
+10.0,
+35.9
+],
+"lift": -12.8,
+"lift_n": 35,
+"tier": "C"
+},
+{
+"id": "HAILSTORM",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+null,
+100.0,
+0.0
+],
+"win_rate": 100.0,
+"win_rate_ci": [
+20.7,
+100.0
+],
+"lift": null,
+"lift_n": 1,
+"tier": "C"
+},
+{
+"id": "HARMONIC_SHIELD",
+"offered": 202,
+"picked": 36,
+"pick_rate": 17.8,
+"pick_rate_by_act": [
+17.0,
+18.6,
+19.4
+],
+"win_rate": 33.3,
+"win_rate_ci": [
+20.6,
+49.0
+],
+"lift": 0.8,
+"lift_n": 39,
+"tier": "B"
+},
+{
+"id": "HEADBUTT",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+null,
+50.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "HEAVY_SHOT",
+"offered": 170,
+"picked": 41,
+"pick_rate": 24.1,
+"pick_rate_by_act": [
+31.0,
+18.3,
+13.0
+],
+"win_rate": 17.6,
+"win_rate_ci": [
+9.6,
+30.3
+],
+"lift": -12.8,
+"lift_n": 51,
+"tier": "C"
+},
+{
+"id": "HELIX_DRILL",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "HIDDEN_GEM",
+"offered": 34,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 25.0,
+"win_rate_ci": [
+4.6,
+69.9
+],
+"lift": null,
+"lift_n": 4,
+"tier": "C"
+},
+{
+"id": "HIDDEN_ROOTS",
+"offered": 242,
+"picked": 58,
+"pick_rate": 24.0,
+"pick_rate_by_act": [
+23.1,
+27.6,
+19.4
+],
+"win_rate": 21.7,
+"win_rate_ci": [
+14.2,
+31.7
+],
+"lift": -11.8,
+"lift_n": 83,
+"tier": "C"
+},
+{
+"id": "HOBBLING_SHOT",
+"offered": 192,
+"picked": 68,
+"pick_rate": 35.4,
+"pick_rate_by_act": [
+44.9,
+25.5,
+20.0
+],
+"win_rate": 27.2,
+"win_rate_ci": [
+18.7,
+37.7
+],
+"lift": -1.6,
+"lift_n": 81,
+"tier": "B"
+},
+{
+"id": "HONING",
+"offered": 68,
+"picked": 21,
+"pick_rate": 30.9,
+"pick_rate_by_act": [
+33.3,
+23.8,
+50.0
+],
+"win_rate": 8.7,
+"win_rate_ci": [
+2.4,
+26.8
+],
+"lift": -19.1,
+"lift_n": 23,
+"tier": "D"
+},
+{
+"id": "IMPATIENCE",
+"offered": 27,
+"picked": 1,
+"pick_rate": 3.7,
+"pick_rate_by_act": [
+7.7,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "INFLAME",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "JACKPOT",
+"offered": 39,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+56.1
+],
+"lift": null,
+"lift_n": 3,
+"tier": "D"
+},
+{
+"id": "JACK_OF_ALL_TRADES",
+"offered": 18,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 50.0,
+"win_rate_ci": [
+9.5,
+90.5
+],
+"lift": null,
+"lift_n": 2,
+"tier": "C"
+},
+{
+"id": "JEST",
+"offered": 537,
+"picked": 85,
+"pick_rate": 15.8,
+"pick_rate_by_act": [
+18.6,
+14.1,
+9.6
+],
+"win_rate": 13.5,
+"win_rate_ci": [
+7.9,
+22.1
+],
+"lift": -15.6,
+"lift_n": 89,
+"tier": "D"
+},
+{
+"id": "KI_CHANT",
+"offered": 548,
+"picked": 47,
+"pick_rate": 8.6,
+"pick_rate_by_act": [
+7.5,
+8.1,
+14.3
+],
+"win_rate": 21.1,
+"win_rate_ci": [
+12.5,
+33.3
+],
+"lift": -12.0,
+"lift_n": 57,
+"tier": "C"
+},
+{
+"id": "KI_HOP",
+"offered": 514,
+"picked": 62,
+"pick_rate": 12.1,
+"pick_rate_by_act": [
+17.0,
+6.0,
+4.2
+],
+"win_rate": 18.2,
+"win_rate_ci": [
+11.2,
+28.2
+],
+"lift": -7.7,
+"lift_n": 77,
+"tier": "C"
+},
+{
+"id": "KI_REST",
+"offered": 151,
+"picked": 47,
+"pick_rate": 31.1,
+"pick_rate_by_act": [
+22.9,
+46.2,
+43.8
+],
+"win_rate": 37.9,
+"win_rate_ci": [
+26.6,
+50.8
+],
+"lift": 2.2,
+"lift_n": 58,
+"tier": "A"
+},
+{
+"id": "KI_VERSE",
+"offered": 67,
+"picked": 23,
+"pick_rate": 34.3,
+"pick_rate_by_act": [
+39.6,
+17.6,
+50.0
+],
+"win_rate": 17.4,
+"win_rate_ci": [
+7.0,
+37.1
+],
+"lift": -10.0,
+"lift_n": 23,
+"tier": "C"
+},
+{
+"id": "KI_WHIP",
+"offered": 470,
+"picked": 168,
+"pick_rate": 35.7,
+"pick_rate_by_act": [
+38.5,
+32.8,
+28.6
+],
+"win_rate": 20.0,
+"win_rate_ci": [
+14.7,
+26.6
+],
+"lift": -6.5,
+"lift_n": 170,
+"tier": "C"
+},
+{
+"id": "KNOW_THY_PLACE",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+100.0,
+0.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "LEADING_STRIKE",
+"offered": 4,
+"picked": 1,
+"pick_rate": 25.0,
+"pick_rate_by_act": [
+null,
+33.3,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "LEG_SWEEP",
+"offered": 3,
+"picked": 3,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+100.0,
+100.0
+],
+"win_rate": 33.3,
+"win_rate_ci": [
+6.1,
+79.2
+],
+"lift": null,
+"lift_n": 3,
+"tier": "C"
+},
+{
+"id": "LOCKED_IN",
+"offered": 170,
+"picked": 16,
+"pick_rate": 9.4,
+"pick_rate_by_act": [
+8.1,
+19.1,
+0.0
+],
+"win_rate": 33.3,
+"win_rate_ci": [
+16.3,
+56.3
+],
+"lift": null,
+"lift_n": 18,
+"tier": "B"
+},
+{
+"id": "LULLABY",
+"offered": 79,
+"picked": 18,
+"pick_rate": 22.8,
+"pick_rate_by_act": [
+19.6,
+28.0,
+33.3
+],
+"win_rate": 22.2,
+"win_rate_ci": [
+9.0,
+45.2
+],
+"lift": null,
+"lift_n": 18,
+"tier": "C"
+},
+{
+"id": "MACHINE_LEARNING",
+"offered": 2,
+"picked": 2,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 50.0,
+"win_rate_ci": [
+9.5,
+90.5
+],
+"lift": null,
+"lift_n": 2,
+"tier": "C"
+},
+{
+"id": "MANIFEST_AUTHORITY",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "MASTER_OF_STRATEGY",
+"offered": 35,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 50.0,
+"win_rate_ci": [
+18.8,
+81.2
+],
+"lift": null,
+"lift_n": 6,
+"tier": "C"
+},
+{
+"id": "MAYHEM",
+"offered": 40,
+"picked": 1,
+"pick_rate": 2.5,
+"pick_rate_by_act": [
+4.8,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+56.1
+],
+"lift": null,
+"lift_n": 3,
+"tier": "D"
+},
+{
+"id": "MELODIC_SHOT",
+"offered": 67,
+"picked": 23,
+"pick_rate": 34.3,
+"pick_rate_by_act": [
+36.4,
+30.0,
+33.3
+],
+"win_rate": 27.6,
+"win_rate_ci": [
+14.7,
+45.7
+],
+"lift": -8.2,
+"lift_n": 29,
+"tier": "C"
+},
+{
+"id": "MIND_BLAST",
+"offered": 27,
+"picked": 1,
+"pick_rate": 3.7,
+"pick_rate_by_act": [
+5.9,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "MOTIF",
+"offered": 62,
+"picked": 34,
+"pick_rate": 54.8,
+"pick_rate_by_act": [
+50.0,
+62.5,
+null
+],
+"win_rate": 35.4,
+"win_rate_ci": [
+23.4,
+49.6
+],
+"lift": 2.6,
+"lift_n": 48,
+"tier": "A"
+},
+{
+"id": "MOURNING_BLOW",
+"offered": 501,
+"picked": 73,
+"pick_rate": 14.6,
+"pick_rate_by_act": [
+20.3,
+8.4,
+3.8
+],
+"win_rate": 17.6,
+"win_rate_ci": [
+11.0,
+27.1
+],
+"lift": -7.9,
+"lift_n": 85,
+"tier": "C"
+},
+{
+"id": "MYTHIC_FORM",
+"offered": 72,
+"picked": 40,
+"pick_rate": 55.6,
+"pick_rate_by_act": [
+54.1,
+53.3,
+80.0
+],
+"win_rate": 38.1,
+"win_rate_ci": [
+25.0,
+53.2
+],
+"lift": 1.5,
+"lift_n": 42,
+"tier": "A"
+},
+{
+"id": "MY_SHINIES",
+"offered": 24,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 33.3,
+"win_rate_ci": [
+9.7,
+70.0
+],
+"lift": null,
+"lift_n": 6,
+"tier": "C"
+},
+{
+"id": "NAIL",
+"offered": 62,
+"picked": 13,
+"pick_rate": 21.0,
+"pick_rate_by_act": [
+23.7,
+17.6,
+14.3
+],
+"win_rate": 33.3,
+"win_rate_ci": [
+16.3,
+56.3
+],
+"lift": null,
+"lift_n": 18,
+"tier": "B"
+},
+{
+"id": "NIGHTMARE",
+"offered": 0,
+"picked": 0,
+"pick_rate": null,
+"pick_rate_by_act": [
+null,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "NOCK",
+"offered": 540,
+"picked": 47,
+"pick_rate": 8.7,
+"pick_rate_by_act": [
+10.0,
+8.5,
+4.5
+],
+"win_rate": 15.4,
+"win_rate_ci": [
+8.0,
+27.5
+],
+"lift": -14.7,
+"lift_n": 52,
+"tier": "D"
+},
+{
+"id": "NOSTALGIA",
+"offered": 36,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "OMNISLICE",
+"offered": 22,
+"picked": 2,
+"pick_rate": 9.1,
+"pick_rate_by_act": [
+13.3,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+39.0
+],
+"lift": null,
+"lift_n": 6,
+"tier": "D"
+},
+{
+"id": "OPTIMISM",
+"offered": 77,
+"picked": 11,
+"pick_rate": 14.3,
+"pick_rate_by_act": [
+13.0,
+15.4,
+20.0
+],
+"win_rate": 35.7,
+"win_rate_ci": [
+16.3,
+61.2
+],
+"lift": null,
+"lift_n": 14,
+"tier": "C"
+},
+{
+"id": "ORBIT",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+null,
+100.0
+],
+"win_rate": 100.0,
+"win_rate_ci": [
+20.7,
+100.0
+],
+"lift": null,
+"lift_n": 1,
+"tier": "C"
+},
+{
+"id": "OUTBREAK",
+"offered": 0,
+"picked": 0,
+"pick_rate": null,
+"pick_rate_by_act": [
+null,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "OVERCLOCK",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "PANIC_BUTTON",
+"offered": 23,
+"picked": 2,
+"pick_rate": 8.7,
+"pick_rate_by_act": [
+0.0,
+28.6,
+0.0
+],
+"win_rate": 66.7,
+"win_rate_ci": [
+20.8,
+93.9
+],
+"lift": null,
+"lift_n": 3,
+"tier": "C"
+},
+{
+"id": "PIERCING_WAIL",
+"offered": 3,
+"picked": 1,
+"pick_rate": 33.3,
+"pick_rate_by_act": [
+0.0,
+50.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "PREDATOR",
+"offered": 3,
+"picked": 1,
+"pick_rate": 33.3,
+"pick_rate_by_act": [
+100.0,
+0.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "PREP_TIME",
+"offered": 26,
+"picked": 2,
+"pick_rate": 7.7,
+"pick_rate_by_act": [
+9.1,
+12.5,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "PRODUCTION",
+"offered": 24,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 20.0,
+"win_rate_ci": [
+3.6,
+62.4
+],
+"lift": null,
+"lift_n": 5,
+"tier": "C"
+},
+{
+"id": "PROLONG",
+"offered": 29,
+"picked": 3,
+"pick_rate": 10.3,
+"pick_rate_by_act": [
+13.3,
+10.0,
+0.0
+],
+"win_rate": 12.5,
+"win_rate_ci": [
+2.2,
+47.1
+],
+"lift": null,
+"lift_n": 8,
+"tier": "D"
+},
+{
+"id": "PROPHESIZE",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "PROWESS",
+"offered": 22,
+"picked": 1,
+"pick_rate": 4.5,
+"pick_rate_by_act": [
+8.3,
+0.0,
+0.0
+],
+"win_rate": 10.0,
+"win_rate_ci": [
+1.8,
+40.4
+],
+"lift": null,
+"lift_n": 10,
+"tier": "D"
+},
+{
+"id": "PUNCH_OF_JOY",
+"offered": 191,
+"picked": 49,
+"pick_rate": 25.7,
+"pick_rate_by_act": [
+33.9,
+18.3,
+4.5
+],
+"win_rate": 14.8,
+"win_rate_ci": [
+7.7,
+26.6
+],
+"lift": -11.9,
+"lift_n": 54,
+"tier": "D"
+},
+{
+"id": "PURITY",
+"offered": 26,
+"picked": 2,
+"pick_rate": 7.7,
+"pick_rate_by_act": [
+7.1,
+9.1,
+0.0
+],
+"win_rate": 40.0,
+"win_rate_ci": [
+11.8,
+76.9
+],
+"lift": null,
+"lift_n": 5,
+"tier": "C"
+},
+{
+"id": "PYRE",
+"offered": 1,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+null,
+0.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "QUICK_SHOT",
+"offered": 497,
+"picked": 26,
+"pick_rate": 5.2,
+"pick_rate_by_act": [
+6.7,
+4.1,
+1.5
+],
+"win_rate": 13.5,
+"win_rate_ci": [
+5.9,
+28.0
+],
+"lift": -9.5,
+"lift_n": 37,
+"tier": "D"
+},
+{
+"id": "QUIETUS",
+"offered": 68,
+"picked": 20,
+"pick_rate": 29.4,
+"pick_rate_by_act": [
+34.1,
+26.1,
+0.0
+],
+"win_rate": 21.4,
+"win_rate_ci": [
+10.2,
+39.5
+],
+"lift": -10.6,
+"lift_n": 28,
+"tier": "C"
+},
+{
+"id": "QUIVER",
+"offered": 218,
+"picked": 70,
+"pick_rate": 32.1,
+"pick_rate_by_act": [
+40.2,
+29.0,
+9.4
+],
+"win_rate": 11.3,
+"win_rate_ci": [
+6.5,
+19.2
+],
+"lift": -16.4,
+"lift_n": 97,
+"tier": "D"
+},
+{
+"id": "RAGE",
+"offered": 3,
+"picked": 2,
+"pick_rate": 66.7,
+"pick_rate_by_act": [
+null,
+66.7,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "RAIN_SHOT",
+"offered": 511,
+"picked": 80,
+"pick_rate": 15.7,
+"pick_rate_by_act": [
+24.9,
+5.6,
+0.0
+],
+"win_rate": 8.1,
+"win_rate_ci": [
+4.2,
+15.1
+],
+"lift": -13.7,
+"lift_n": 99,
+"tier": "F"
+},
+{
+"id": "RECALL",
+"offered": 559,
+"picked": 36,
+"pick_rate": 6.4,
+"pick_rate_by_act": [
+7.0,
+7.8,
+2.3
+],
+"win_rate": 8.5,
+"win_rate_ci": [
+3.4,
+19.9
+],
+"lift": -17.7,
+"lift_n": 47,
+"tier": "D"
+},
+{
+"id": "REPEAT_SHOT",
+"offered": 64,
+"picked": 30,
+"pick_rate": 46.9,
+"pick_rate_by_act": [
+57.9,
+38.9,
+12.5
+],
+"win_rate": 26.5,
+"win_rate_ci": [
+14.6,
+43.1
+],
+"lift": -2.4,
+"lift_n": 34,
+"tier": "C"
+},
+{
+"id": "RESTLESSNESS",
+"offered": 38,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "RHYTHM_STRIKE",
+"offered": 185,
+"picked": 29,
+"pick_rate": 15.7,
+"pick_rate_by_act": [
+19.4,
+18.0,
+0.0
+],
+"win_rate": 22.0,
+"win_rate_ci": [
+12.0,
+36.7
+],
+"lift": -4.0,
+"lift_n": 41,
+"tier": "C"
+},
+{
+"id": "RUMMAGE",
+"offered": 182,
+"picked": 32,
+"pick_rate": 17.6,
+"pick_rate_by_act": [
+11.5,
+25.0,
+23.1
+],
+"win_rate": 22.2,
+"win_rate_ci": [
+11.7,
+38.1
+],
+"lift": -14.6,
+"lift_n": 36,
+"tier": "C"
+},
+{
+"id": "SALVO",
+"offered": 34,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+49.0
+],
+"lift": null,
+"lift_n": 4,
+"tier": "D"
+},
+{
+"id": "SCAVENGE",
+"offered": 3,
+"picked": 2,
+"pick_rate": 66.7,
+"pick_rate_by_act": [
+null,
+66.7,
+null
+],
+"win_rate": 50.0,
+"win_rate_ci": [
+9.5,
+90.5
+],
+"lift": null,
+"lift_n": 2,
+"tier": "C"
+},
+{
+"id": "SCRAWL",
+"offered": 36,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 66.7,
+"win_rate_ci": [
+20.8,
+93.9
+],
+"lift": null,
+"lift_n": 3,
+"tier": "C"
+},
+{
+"id": "SCULPTING_STRIKE",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SECOND_WIND",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SECRET_TECHNIQUE",
+"offered": 40,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SEEKER_STRIKE",
+"offered": 22,
+"picked": 2,
+"pick_rate": 9.1,
+"pick_rate_by_act": [
+16.7,
+11.1,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "SERRATED_ARROWS",
+"offered": 216,
+"picked": 85,
+"pick_rate": 39.4,
+"pick_rate_by_act": [
+48.1,
+32.8,
+28.3
+],
+"win_rate": 19.1,
+"win_rate_ci": [
+12.5,
+28.3
+],
+"lift": -10.0,
+"lift_n": 94,
+"tier": "C"
+},
+{
+"id": "SETUP_STRIKE",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SHADOWMELD",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SHADOW_STEP",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SHOCKWAVE",
+"offered": 15,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 40.0,
+"win_rate_ci": [
+11.8,
+76.9
+],
+"lift": null,
+"lift_n": 5,
+"tier": "C"
+},
+{
+"id": "SHOW_OFF",
+"offered": 70,
+"picked": 22,
+"pick_rate": 31.4,
+"pick_rate_by_act": [
+46.3,
+11.1,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+12.9
+],
+"lift": -27.8,
+"lift_n": 26,
+"tier": "F"
+},
+{
+"id": "SHRUG_IT_OFF",
+"offered": 4,
+"picked": 1,
+"pick_rate": 25.0,
+"pick_rate_by_act": [
+50.0,
+null,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SIDESTEP",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SIGNAL_BOOST",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SIMPLETON",
+"offered": 68,
+"picked": 17,
+"pick_rate": 25.0,
+"pick_rate_by_act": [
+35.4,
+0.0,
+0.0
+],
+"win_rate": 12.5,
+"win_rate_ci": [
+4.3,
+31.0
+],
+"lift": -13.6,
+"lift_n": 24,
+"tier": "D"
+},
+{
+"id": "SKIM",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+null,
+0.0,
+100.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SKY_SHOT",
+"offered": 78,
+"picked": 24,
+"pick_rate": 30.8,
+"pick_rate_by_act": [
+41.9,
+24.0,
+0.0
+],
+"win_rate": 9.4,
+"win_rate_ci": [
+3.2,
+24.2
+],
+"lift": -20.1,
+"lift_n": 32,
+"tier": "D"
+},
+{
+"id": "SONG_PATH",
+"offered": 247,
+"picked": 69,
+"pick_rate": 27.9,
+"pick_rate_by_act": [
+23.5,
+31.2,
+33.3
+],
+"win_rate": 15.9,
+"win_rate_ci": [
+9.7,
+25.0
+],
+"lift": -17.7,
+"lift_n": 88,
+"tier": "D"
+},
+{
+"id": "SORROWFUL_STRIKE",
+"offered": 521,
+"picked": 60,
+"pick_rate": 11.5,
+"pick_rate_by_act": [
+16.7,
+5.8,
+2.8
+],
+"win_rate": 4.8,
+"win_rate_ci": [
+1.6,
+13.1
+],
+"lift": -16.9,
+"lift_n": 63,
+"tier": "F"
+},
+{
+"id": "SOW",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+100.0,
+0.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SPLASH",
+"offered": 23,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 33.3,
+"win_rate_ci": [
+6.1,
+79.2
+],
+"lift": null,
+"lift_n": 3,
+"tier": "C"
+},
+{
+"id": "STAMPEDE",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+100.0,
+null,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "STEADY_CADENCE",
+"offered": 195,
+"picked": 50,
+"pick_rate": 25.6,
+"pick_rate_by_act": [
+25.2,
+21.6,
+36.0
+],
+"win_rate": 25.9,
+"win_rate_ci": [
+16.1,
+38.9
+],
+"lift": -6.0,
+"lift_n": 54,
+"tier": "B"
+},
+{
+"id": "STOKE",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "STRATAGEM",
+"offered": 19,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 33.3,
+"win_rate_ci": [
+6.1,
+79.2
+],
+"lift": null,
+"lift_n": 3,
+"tier": "C"
+},
+{
+"id": "SUCKER_PUNCH",
+"offered": 1,
+"picked": 1,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "SUPERCRITICAL",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+null,
+50.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "TAUNT",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+null,
+null,
+50.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "THE_BOMB",
+"offered": 20,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "THINKING_AHEAD",
+"offered": 24,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+0.0
+],
+"win_rate": 50.0,
+"win_rate_ci": [
+9.5,
+90.5
+],
+"lift": null,
+"lift_n": 2,
+"tier": "C"
+},
+{
+"id": "THRASH",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+null,
+50.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "THRUMMING_HATCHET",
+"offered": 31,
+"picked": 1,
+"pick_rate": 3.2,
+"pick_rate_by_act": [
+6.7,
+0.0,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "TIMBER",
+"offered": 196,
+"picked": 21,
+"pick_rate": 10.7,
+"pick_rate_by_act": [
+16.8,
+5.3,
+0.0
+],
+"win_rate": 4.2,
+"win_rate_ci": [
+0.7,
+20.2
+],
+"lift": -18.0,
+"lift_n": 24,
+"tier": "D"
+},
+{
+"id": "TOOLS_OF_THE_TRADE",
+"offered": 3,
+"picked": 2,
+"pick_rate": 66.7,
+"pick_rate_by_act": [
+null,
+66.7,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "TRACKING",
+"offered": 3,
+"picked": 1,
+"pick_rate": 33.3,
+"pick_rate_by_act": [
+null,
+33.3,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "TRASH_TO_TREASURE",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+null,
+50.0,
+null
+],
+"win_rate": 100.0,
+"win_rate_ci": [
+20.7,
+100.0
+],
+"lift": null,
+"lift_n": 1,
+"tier": "C"
+},
+{
+"id": "TREMBLE",
+"offered": 3,
+"picked": 3,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+100.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+49.0
+],
+"lift": null,
+"lift_n": 4,
+"tier": "D"
+},
+{
+"id": "TRICK_SHOT",
+"offered": 187,
+"picked": 32,
+"pick_rate": 17.1,
+"pick_rate_by_act": [
+20.5,
+11.8,
+12.5
+],
+"win_rate": 36.4,
+"win_rate_ci": [
+23.8,
+51.1
+],
+"lift": 3.9,
+"lift_n": 44,
+"tier": "A"
+},
+{
+"id": "TRUE_GRIT",
+"offered": 3,
+"picked": 2,
+"pick_rate": 66.7,
+"pick_rate_by_act": [
+100.0,
+50.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+65.8
+],
+"lift": null,
+"lift_n": 2,
+"tier": "D"
+},
+{
+"id": "TUNE",
+"offered": 227,
+"picked": 22,
+"pick_rate": 9.7,
+"pick_rate_by_act": [
+12.9,
+4.8,
+8.3
+],
+"win_rate": 18.2,
+"win_rate_ci": [
+8.6,
+34.4
+],
+"lift": -14.1,
+"lift_n": 33,
+"tier": "C"
+},
+{
+"id": "TWIN_SHOT",
+"offered": 557,
+"picked": 65,
+"pick_rate": 11.7,
+"pick_rate_by_act": [
+17.0,
+5.7,
+2.4
+],
+"win_rate": 8.0,
+"win_rate_ci": [
+3.7,
+16.4
+],
+"lift": -16.8,
+"lift_n": 75,
+"tier": "F"
+},
+{
+"id": "TWIN_STRIKE",
+"offered": 3,
+"picked": 0,
+"pick_rate": 0.0,
+"pick_rate_by_act": [
+0.0,
+0.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "ULTIMATE_DEFEND",
+"offered": 31,
+"picked": 1,
+"pick_rate": 3.2,
+"pick_rate_by_act": [
+6.7,
+0.0,
+0.0
+],
+"win_rate": 7.7,
+"win_rate_ci": [
+1.4,
+33.3
+],
+"lift": null,
+"lift_n": 13,
+"tier": "D"
+},
+{
+"id": "ULTIMATE_STRIKE",
+"offered": 22,
+"picked": 1,
+"pick_rate": 4.5,
+"pick_rate_by_act": [
+11.1,
+0.0,
+0.0
+],
+"win_rate": 37.5,
+"win_rate_ci": [
+13.7,
+69.4
+],
+"lift": null,
+"lift_n": 8,
+"tier": "C"
+},
+{
+"id": "UPROAR",
+"offered": 4,
+"picked": 1,
+"pick_rate": 25.0,
+"pick_rate_by_act": [
+33.3,
+0.0,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "UPROOT",
+"offered": 199,
+"picked": 49,
+"pick_rate": 24.6,
+"pick_rate_by_act": [
+28.6,
+21.2,
+17.1
+],
+"win_rate": 4.9,
+"win_rate_ci": [
+1.7,
+13.5
+],
+"lift": -24.2,
+"lift_n": 61,
+"tier": "F"
+},
+{
+"id": "VIOLENT_CHORD",
+"offered": 235,
+"picked": 37,
+"pick_rate": 15.7,
+"pick_rate_by_act": [
+23.1,
+2.9,
+12.1
+],
+"win_rate": 17.2,
+"win_rate_ci": [
+9.6,
+28.9
+],
+"lift": -8.2,
+"lift_n": 58,
+"tier": "C"
+},
+{
+"id": "VITRIOL",
+"offered": 194,
+"picked": 62,
+"pick_rate": 32.0,
+"pick_rate_by_act": [
+39.6,
+20.0,
+23.7
+],
+"win_rate": 15.9,
+"win_rate_ci": [
+8.9,
+26.8
+],
+"lift": -12.9,
+"lift_n": 63,
+"tier": "D"
+},
+{
+"id": "VOLLEY",
+"offered": 33,
+"picked": 2,
+"pick_rate": 6.1,
+"pick_rate_by_act": [
+9.1,
+7.1,
+0.0
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "WAH_BLAST",
+"offered": 189,
+"picked": 63,
+"pick_rate": 33.3,
+"pick_rate_by_act": [
+44.1,
+25.0,
+8.7
+],
+"win_rate": 23.7,
+"win_rate_ci": [
+15.5,
+34.4
+],
+"lift": -3.0,
+"lift_n": 76,
+"tier": "B"
+},
+{
+"id": "WAH_CHO",
+"offered": 174,
+"picked": 85,
+"pick_rate": 48.9,
+"pick_rate_by_act": [
+58.9,
+31.0,
+36.0
+],
+"win_rate": 21.0,
+"win_rate_ci": [
+14.2,
+30.0
+],
+"lift": -9.6,
+"lift_n": 100,
+"tier": "C"
+},
+{
+"id": "WAH_CHO_KI",
+"offered": 66,
+"picked": 23,
+"pick_rate": 34.8,
+"pick_rate_by_act": [
+28.9,
+44.0,
+33.3
+],
+"win_rate": 27.6,
+"win_rate_ci": [
+14.7,
+45.7
+],
+"lift": -5.8,
+"lift_n": 29,
+"tier": "C"
+},
+{
+"id": "WAH_HAMMER",
+"offered": 496,
+"picked": 137,
+"pick_rate": 27.6,
+"pick_rate_by_act": [
+41.9,
+8.3,
+10.7
+],
+"win_rate": 16.2,
+"win_rate_ci": [
+11.1,
+23.0
+],
+"lift": -9.8,
+"lift_n": 148,
+"tier": "C"
+},
+{
+"id": "WAH_KI",
+"offered": 193,
+"picked": 86,
+"pick_rate": 44.6,
+"pick_rate_by_act": [
+45.1,
+43.1,
+44.8
+],
+"win_rate": 24.2,
+"win_rate_ci": [
+16.5,
+33.9
+],
+"lift": -6.2,
+"lift_n": 91,
+"tier": "B"
+},
+{
+"id": "WAH_SWEEP",
+"offered": 555,
+"picked": 42,
+"pick_rate": 7.6,
+"pick_rate_by_act": [
+12.1,
+3.0,
+0.0
+],
+"win_rate": 11.3,
+"win_rate_ci": [
+5.6,
+21.5
+],
+"lift": -11.1,
+"lift_n": 62,
+"tier": "D"
+},
+{
+"id": "WAH_SYMPHONY",
+"offered": 76,
+"picked": 22,
+"pick_rate": 28.9,
+"pick_rate_by_act": [
+34.8,
+18.5,
+33.3
+],
+"win_rate": 23.3,
+"win_rate_ci": [
+11.8,
+40.9
+],
+"lift": -8.2,
+"lift_n": 30,
+"tier": "C"
+},
+{
+"id": "WAH_TOUCH",
+"offered": 479,
+"picked": 126,
+"pick_rate": 26.3,
+"pick_rate_by_act": [
+32.1,
+18.2,
+16.9
+],
+"win_rate": 20.5,
+"win_rate_ci": [
+14.8,
+27.8
+],
+"lift": -6.1,
+"lift_n": 146,
+"tier": "C"
+},
+{
+"id": "WELL_LAID_PLANS",
+"offered": 2,
+"picked": 2,
+"pick_rate": 100.0,
+"pick_rate_by_act": [
+null,
+100.0,
+null
+],
+"win_rate": 50.0,
+"win_rate_ci": [
+9.5,
+90.5
+],
+"lift": null,
+"lift_n": 2,
+"tier": "C"
+},
+{
+"id": "WHISTLING_ARROWS",
+"offered": 178,
+"picked": 33,
+"pick_rate": 18.5,
+"pick_rate_by_act": [
+18.5,
+22.0,
+11.1
+],
+"win_rate": 11.8,
+"win_rate_ci": [
+4.7,
+26.6
+],
+"lift": -17.8,
+"lift_n": 34,
+"tier": "D"
+},
+{
+"id": "WISP",
+"offered": 2,
+"picked": 1,
+"pick_rate": 50.0,
+"pick_rate_by_act": [
+50.0,
+null,
+null
+],
+"win_rate": 0.0,
+"win_rate_ci": [
+0.0,
+79.3
+],
+"lift": null,
+"lift_n": 1,
+"tier": "D"
+},
+{
+"id": "WREST",
+"offered": 184,
+"picked": 53,
+"pick_rate": 28.8,
+"pick_rate_by_act": [
+26.0,
+38.2,
+20.7
+],
+"win_rate": 16.7,
+"win_rate_ci": [
+9.3,
+28.0
+],
+"lift": -13.4,
+"lift_n": 60,
+"tier": "C"
+},
+{
+"id": "YAH",
+"offered": 64,
+"picked": 29,
+"pick_rate": 45.3,
+"pick_rate_by_act": [
+55.3,
+34.8,
+0.0
+],
+"win_rate": 15.2,
+"win_rate_ci": [
+6.7,
+30.9
+],
+"lift": -16.0,
+"lift_n": 33,
+"tier": "D"
+}
+]
+}

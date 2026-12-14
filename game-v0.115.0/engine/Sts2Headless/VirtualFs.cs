@@ -6,13 +6,27 @@ namespace Sts2Headless;
 public static class VirtualFs
 {
     public static string ResDir => Path.Combine(GameAssemblies.Dir, "res");
-    public static string UserDir { get; } = Environment.GetEnvironmentVariable("STS2_USER_DIR")
-        ?? Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), ".local/share/sls2/user");
+    public static string UserDir { get; } = ResolveUserDir();
+
+    static string ResolveUserDir()
+    {
+        var env = Environment.GetEnvironmentVariable("STS2_USER_DIR");
+        if (!string.IsNullOrWhiteSpace(env)) return env;
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "sls2", "user");
+    }
 
     public static string Map(string path)
     {
-        if (path.StartsWith("res://")) return Path.Combine(ResDir, path["res://".Length..]);
-        if (path.StartsWith("user://")) return Path.Combine(UserDir, path["user://".Length..]);
+        if (path.StartsWith("res://", StringComparison.Ordinal))
+        {
+            var rel = path["res://".Length..].TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar);
+            return Path.Combine(ResDir, rel);
+        }
+        if (path.StartsWith("user://", StringComparison.Ordinal))
+        {
+            var rel = path["user://".Length..].TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar);
+            return Path.Combine(UserDir, rel);
+        }
         return path;
     }
 }

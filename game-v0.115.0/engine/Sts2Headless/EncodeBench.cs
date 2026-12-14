@@ -22,8 +22,16 @@ public static class EncodeBench
     struct Timespec { public long Sec, Nsec; }
     [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "clock_gettime")]
     static extern int ClockGetTime(int clk, out Timespec ts);
-    /// <summary>本线程用掉的 CPU 时间（毫秒，CLOCK_THREAD_CPUTIME_ID）：机器上别的进程抢 CPU 时比墙钟稳（被抢走的时间不算）。</summary>
-    static double CpuMs() { ClockGetTime(3, out var t); return t.Sec * 1e3 + t.Nsec / 1e6; }
+    /// <summary>本线程用掉的 CPU 时间（毫秒；Linux 用 CLOCK_THREAD_CPUTIME_ID，非 Linux 回退到进程 CPU 时间）。</summary>
+    static double CpuMs()
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            ClockGetTime(3, out var t);
+            return t.Sec * 1e3 + t.Nsec / 1e6;
+        }
+        return Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds;
+    }
 
     static string Arg(string[] args, string name, string def)
     {
@@ -215,6 +223,9 @@ public static class EncodeBench
         ["memo"] = on => Observation.MemoEnabled = on,
         ["slug"] = on => SlugifyCache.Enabled = on,
         ["freeze"] = on => HookListenerPool.FreezeEnabled = on,
+        ["stepcache"] = on => HookListenerPool.StepCacheEnabled = on,
+        ["filter"] = on => HookListenerPool.FilterEnabled = on,
+        ["modelid"] = on => ModelIdCache.Enabled = on,
     };
 
     /// <summary>

@@ -116,7 +116,7 @@ def ppg_aux_phase(net, fwd, opt, buf: list[dict], cfg, device, own_clip, hl_coef
     old = []
     net.eval()
     with torch.no_grad():
-        for _, b in minibatches(data, perm, size, device, None, per, packed=net.fast, workers=cfg.collate_workers):
+        for _, b in minibatches(data, perm, size, device, None, per, packed=net.fast, workers=cfg.collate_workers, attend=net.cfg.macro_attend):
             with torch.autocast(device.type, dtype=torch.bfloat16, enabled=cfg.learner_bf16 and device.type == "cuda"):
                 lg = fwd(b)[0]
             old.append(F.log_softmax(lg.float(), -1).cpu())
@@ -125,7 +125,7 @@ def ppg_aux_phase(net, fwd, opt, buf: list[dict], cfg, device, own_clip, hl_coef
     sums = torch.zeros(3, device=device); cnt = 0; skipped = 0
     for _ in range(cfg.ppg_epochs):
         k_mb = 0
-        for j, (_, b) in enumerate(minibatches(data, perm, size, device, None, per, packed=net.fast, workers=cfg.collate_workers)):
+        for j, (_, b) in enumerate(minibatches(data, perm, size, device, None, per, packed=net.fast, workers=cfg.collate_workers, attend=net.cfg.macro_attend)):
             R = b["ppo_ret"]
             with torch.autocast(device.type, dtype=torch.bfloat16, enabled=cfg.learner_bf16 and device.type == "cuda"):
                 logits, v, _phi, ex = fwd(b)
@@ -466,7 +466,7 @@ def guarded_step(net, opt, max_norm: float, own: list | None = None) -> torch.Te
         muon.step(1.0 - bad)
         for p in muon.params:
             p.grad = None
-    if opt.defaults.get("fused"):
+    if opt.param_groups and all(g.get("fused") for g in opt.param_groups):
         opt.found_inf = bad
         try: opt.step()
         finally: del opt.found_inf
@@ -498,7 +498,7 @@ def explained_variance(v: np.ndarray, r: np.ndarray) -> float | None:
 
 
 def minibatches(data: Ragged, perm: np.ndarray, size: int, device, timing: dict | None = None, per_step: dict | None = None, packed: bool = False,
-                workers: int = 1):
+                workers: int = 1, attend: bool | None = None):
     """后台线程组批并拷到显卡，与当前小批的计算重叠（组批约占学习时间的 12%）。
     timing["wait"] 累计主线程等组批的时间：明显大于 0 说明组批跟不上显卡。
     per_step：逐步的数组（动作、旧对数概率、优势等），按同样的下标切好随整批一起送；packed：附上打包注意力的偏移（model.packed_meta）。
@@ -507,7 +507,17 @@ def minibatches(data: Ragged, perm: np.ndarray, size: int, device, timing: dict 
     starts = list(range(0, len(perm), size))
     workers = max(1, min(workers, len(starts)))
     qs = [queue.Queue(maxsize=2) for _ in range(workers)]
+    stop = threading.Event()
     cuda = device.type == "cuda"
+
+    def _put(q: queue.Queue, item) -> bool:
+        while not stop.is_set():
+            try:
+                q.put(item, timeout=0.2)
+                return True
+            except queue.Full:
+                continue
+        return False
 
     def to_dev(v: np.ndarray):
         t = torch.from_numpy(np.ascontiguousarray(v))
@@ -518,8 +528,10 @@ def minibatches(data: Ragged, perm: np.ndarray, size: int, device, timing: dict 
         stream = torch.cuda.Stream(device) if cuda else None
         try:
             for s in starts[w::workers]:
+                if stop.is_set():
+                    return
                 idx = perm[s:s + size]
-                bt = collate_ragged(data.select(idx))
+                bt = collate_ragged(data.select(idx), attend=attend)
                 d = dict(bt.__dict__)
                 if packed:
                     d.update(packed_meta(bt.core_idx, bt.core_mask))
@@ -531,27 +543,40 @@ def minibatches(data: Ragged, perm: np.ndarray, size: int, device, timing: dict 
                     ev = None
                     if cuda:
                         ev = torch.cuda.Event(); ev.record(stream)
-                q.put((idx, out, ev))
+                if not _put(q, (idx, out, ev)):
+                    return
         except Exception as e:      # 交给主线程抛出
-            q.put(e)
-    for w in range(workers):
-        threading.Thread(target=work, args=(w,), daemon=True).start()
-    for j in range(len(starts)):
-        t0 = time.time(); item = qs[j % workers].get()
-        if timing is not None:
-            timing["wait"] = timing.get("wait", 0.0) + time.time() - t0
-        if isinstance(item, Exception):
-            raise item
-        idx, b, ev = item
-        if ev is not None:      # 计算流等拷贝完成；张量是在拷贝流上分配的，记一下在计算流上用过，免得被缓存分配器提前回收
-            cur = torch.cuda.current_stream(device); cur.wait_event(ev)
-            for v in b.values():
-                if torch.is_tensor(v):
-                    v.record_stream(cur)
-                elif isinstance(v, list):
-                    for t, _ in v:
-                        t.record_stream(cur)
-        yield idx, b
+            _put(q, e)
+    threads = [threading.Thread(target=work, args=(w,), daemon=True) for w in range(workers)]
+    for th in threads:
+        th.start()
+    try:
+        for j in range(len(starts)):
+            t0 = time.time(); item = qs[j % workers].get()
+            if timing is not None:
+                timing["wait"] = timing.get("wait", 0.0) + time.time() - t0
+            if isinstance(item, Exception):
+                raise item
+            idx, b, ev = item
+            if ev is not None:      # 计算流等拷贝完成；张量是在拷贝流上分配的，记一下在计算流上用过，免得被缓存分配器提前回收
+                cur = torch.cuda.current_stream(device); cur.wait_event(ev)
+                for v in b.values():
+                    if torch.is_tensor(v):
+                        v.record_stream(cur)
+                    elif isinstance(v, list):
+                        for t, _ in v:
+                            t.record_stream(cur)
+            yield idx, b
+    finally:
+        stop.set()
+        for q in qs:
+            while True:
+                try:
+                    q.get_nowait()
+                except queue.Empty:
+                    break
+        for th in threads:
+            th.join(timeout=2.0)
 
 
 REMOTE_RANK0 = 100     # 远程采集机上采集进程的编号起点（tools/remote/remote_actors.py），与本机的 0…actors−1 不重叠，随机数种子也就不同
@@ -593,7 +618,7 @@ def phi_update(net, opt, items: list[dict], cfg, device):
     cfg.phi_detach 为假时（原来的做法）：梯度经共享编码器回传，与 PPO 共用同一个 Adam，会改动策略与价值网络的表示，
     也会动用 Adam 里 PPO 留下的一阶动量（约九成），相当于每次更新末尾多走一步。
     为真时（决策记录 179）：编码器不求梯度，只更新打分头（opt 应为只含打分头参数的独立优化器），主干和主优化器都不动。"""
-    vb = collate_ragged(Ragged.concat([x["view"] for x in items])).to(device)
+    vb = collate_ragged(Ragged.concat([x["view"] for x in items]), attend=net.cfg.macro_attend).to(device)
     y = torch.tensor([x["y"] for x in items], dtype=torch.float32, device=device)
     if cfg.phi_detach:
         with torch.no_grad():
@@ -613,7 +638,7 @@ def phi_update(net, opt, items: list[dict], cfg, device):
 def phi_holdout(net, items: list[dict], device) -> list[list]:
     """新到的打分标签在进入训练之前的成绩，按幕：[样本数, 平方误差和, 实际成绩和, 实际成绩平方和, 打赢局的预测分档计数, 打输局的预测分档计数]。
     看板合计多次更新后算区分能力（赢、输两组预测的 AUC）和误差比“只报这一幕平均成绩”降低多少；预测按 0.05 一档。"""
-    vb = collate_ragged(Ragged.concat([x["view"] for x in items])).to(device)
+    vb = collate_ragged(Ragged.concat([x["view"] for x in items]), attend=net.cfg.macro_attend).to(device)
     pred = torch.sigmoid(net.deck_score(vb).float()).cpu().numpy()
     out = []
     for a in range(3):
@@ -639,7 +664,8 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     run_dir = Path(cfg.run_dir); run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "config.json").write_text(json.dumps(cfg.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
-    torch.manual_seed(cfg.seed); torch.set_num_threads(cfg.learner_threads); use_tf32()
+    import random
+    random.seed(cfg.seed); np.random.seed(cfg.seed); torch.manual_seed(cfg.seed); torch.set_num_threads(cfg.learner_threads); use_tf32()
     device = torch.device(cfg.learner_device)
     net = PolicyValueNet(cfg.model).to(device)
     net.fast = cfg.learner_fast and device.type == "cuda"
@@ -670,7 +696,7 @@ def main(argv=None):
             raise SystemExit("search_kl_coef > 0 要给 search_kl_dir")
         from .search_kl import SearchKL
         skl = SearchKL(cfg.search_kl_dir, cfg.search_kl_batch, cfg.search_kl_buffer, cfg.search_kl_max_age, cfg.search_kl_min,
-                       packed=net.fast, device=device, seed=cfg.seed)
+                       packed=net.fast, device=device, seed=cfg.seed, attend=net.cfg.macro_attend)
         print(f"搜索 KL：标签目录 {cfg.search_kl_dir}，系数 {cfg.search_kl_coef}，每小批 {cfg.search_kl_batch} 个，缓冲 {cfg.search_kl_buffer}，"
               f"最长 {cfg.search_kl_max_age} 版，至少 {cfg.search_kl_min} 个才加", flush=True)
     # 后来新增的头各自一个参数组，按新增顺序排在后面：旧检查点的优化器状态只有前几组，缺的组从零开始
@@ -819,6 +845,9 @@ def main(argv=None):
                 g = dict(sd["param_groups"][0]); n0 = sum(len(x["params"]) for x in sd["param_groups"])
                 g["params"] = list(range(n0, n0 + len(groups[len(sd["param_groups"])])))
                 sd["param_groups"].append(g)
+            use_fused = bool(opt.defaults.get("fused"))
+            for g in sd["param_groups"]:
+                g["fused"] = use_fused
             opt.load_state_dict(sd)
             # 参数比检查点里的宽（内容先验追加了特征列，决策记录 180）：Adam 的一、二阶矩按新形状补 0；
             # 换了游戏版本时内容先验的列按特征名对齐（cn_remap，v0.113.0 起）
@@ -1177,10 +1206,11 @@ def main(argv=None):
             anc_coef = cfg.combat_anchor_coef * (max(0.0, 1.0 - version / cfg.combat_anchor_until) if cfg.combat_anchor_until else 1.0)
             teacher_on = teacher is not None and anc_coef > 0
             value_only = version < cfg.value_warmup_until
-            if warmup_left > 0:
+            was_warmup = warmup_left > 0
+            if was_warmup:
                 lr_now = lr_now * (0.1 + 0.9 * (cfg.opt_warmup - warmup_left + 1) / cfg.opt_warmup)
                 warmup_left -= 1
-            if warmup_left > 0 or cfg.lr_decay_until or lr_now != cfg.lr:
+            if was_warmup or cfg.lr_decay_until or lr_now != cfg.lr:
                 for g in opt.param_groups:
                     g["lr"] = lr_now * ((cfg.sf_lr or cfg.lr) / cfg.lr if cfg.sf_adam else 1.0)     # 免调度的学习率按同样比例
                 if muon is not None:
@@ -1251,7 +1281,7 @@ def main(argv=None):
             for _ in range(cfg.epochs):
                 ep = torch.zeros(2, device=device)      # 本遍 KL 之和、小批数
                 k_mb = 0
-                for idx, b in minibatches(data, np.random.permutation(use), cfg.minibatch, device, timing, per_step, packed=net.fast, workers=cfg.collate_workers):
+                for idx, b in minibatches(data, np.random.permutation(use), cfg.minibatch, device, timing, per_step, packed=net.fast, workers=cfg.collate_workers, attend=net.cfg.macro_attend):
                     a, olp, A, R, W = b["ppo_a"], b["ppo_olp"], b["ppo_adv"], b["ppo_ret"], b["ppo_w"]
                     klp, keep = b["ppo_klp"], b["ppo_klw"]
                     with torch.autocast(device.type, dtype=torch.bfloat16, enabled=cfg.learner_bf16 and device.type == "cuda"):
@@ -1260,7 +1290,12 @@ def main(argv=None):
                     logits, v = logits.float(), v.float()
                     dist = torch.distributions.Categorical(logits=logits, validate_args=False)     # 参数校验会同步
                     lp = dist.log_prob(a); ratio = torch.exp(lp - olp)
-                    l_pi = -(W * torch.min(ratio * A, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * A)).sum() / W.sum()
+                    w_sum = W.sum()
+                    l_pi = torch.where(
+                        w_sum > 0,
+                        -(W * torch.min(ratio * A, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * A)).sum() / w_sum.clamp(min=1e-8),
+                        w_sum.new_zeros(()),
+                    )
                     l_v = F.mse_loss(v, R)
                     l_vt = l_v      # 进损失的价值项；分类价值头打开时换成 (1 − β) × 数值头均方误差 + hl_coef × 交叉熵
                     if cfg.model.value_hl:
@@ -1612,7 +1647,7 @@ def main(argv=None):
                                  "pending": len(group_pending), "c": round(group_c, 4),
                                  "c_hat": round(grp_acc["am"] / grp_acc["mm"], 4) if grp_acc.get("mm", 0.0) > 0 else None}} if cfg.run_group > 1 else {}),
                    "combat_episodes": len(combat), "win_rate": round(win_rate, 4) if combat else None, "return": mean(combat, "reward"),
-                   "hp_delta": mean(combat, "hp_delta"), "ep_len": round(float(np.mean([t.get("run_len", t["len"]) for t in ended])), 1),
+                   "hp_delta": mean(combat, "hp_delta"), "ep_len": round(float(np.mean([t.get("run_len", t["len"]) for t in ended])), 1) if ended else None,
                    "boss_episodes": len(boss),
                    # 各幕 Boss 的胜场与场数（一批里样本不多，看板上累计多批再算胜率）
                    "boss_wins": [int(sum(t["win"] for t in boss if t["act"] == a)) for a in range(3)],
@@ -1676,15 +1711,17 @@ def main(argv=None):
                                "applied": bool(cfg.luck_cv_apply)}} if luck[0] else {}),     # 战斗收尾落差（按幕：[场数, 去均值前的平均]），愚者决策记录第 8 条
                    "remote_used": int(sum(int(t["fresh"].sum()) for t in trajs if t.get("remote"))), **(bridge.stats() if bridge is not None else {}),
                    "stuck": int(sum(t["stuck"] for t in ended)) + engine_err_n, "engine_errors": engine_err_n, "progress": round(progress, 3),
-                   "lag": round(float(np.mean([version - 1 - t["vers"][-1] for t in ended])), 2),
+                   "lag": round(float(np.mean([version - 1 - t["vers"][-1] for t in ended])), 2) if ended else None,
                    "t_collect": round(t_collect, 2), "t_learn": round(t_learn, 2), "t_prep": round(t_prep, 2), "t_ppo": round(t_ppo, 2), "t_mb_wait": round(timing.get("wait", 0.0), 2), "epochs": epochs_done, **{k: round(v, 4) for k, v in stats.items()}}
             if flush_cards:
                 card_acc = {"cards": [], "ancient": []}
             log.write(json.dumps(rec, ensure_ascii=False) + "\n"); log.flush()
-            (run_dir / "status.json").write_text(json.dumps({
+            status_tmp = run_dir / "status.json.tmp"
+            status_tmp.write_text(json.dumps({
                 "time": now, "started_at": started_at, "version": version, "total_steps": total_steps, "sps": round(sps),
                 "progress": progress, "pid": os.getpid(), "actors": cfg.actors, "envs_per_actor": cfg.envs_per_actor,
                 "learner_device": cfg.learner_device, "actor_device": cfg.actor_device, "model": cfg.to_dict()["model"]}, ensure_ascii=False), encoding="utf-8")
+            os.replace(status_tmp, run_dir / "status.json")
             if version % cfg.log_every == 0:
                 print(" ".join(f"{k}={v}" for k, v in rec.items() if k not in ("run_floors", "run_choices", "run_deaths", "run_bosses", "phi_fresh", "run_ancient", "run_cards", "run_fresh_kind",
                                                                             "explore_td", "explore_runs", "lag_split", "rank_lag", "cur", "macro_eff", "macro_diag", "boss_deck", "health")), flush=True)

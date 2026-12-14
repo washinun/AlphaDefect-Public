@@ -24,25 +24,14 @@ import torch  # noqa: E402
 
 from sts2rl.actor import MODE_RUN  # noqa: E402
 from sts2rl.evaluator import play, run_pos  # noqa: E402
-from sts2rl.catalog import Catalog  # noqa: E402
-from sts2rl.model import ModelConfig, PolicyValueNet, load_state, zero_new_vocab  # noqa: E402
+from sts2rl.model import load_checkpoint  # noqa: E402
 
 VOCAB_N_LEGACY = 1873      # 同 train.py：检查点开始记录词表大小（vocab_n）之前，词表都是 1,873 项
 
 
 def load_net(path: str):
-    """载入检查点，按训练端续训、直播端（play_live.load_model）的做法处理跨版本的输入：内容先验按特征名对齐（load_state），
-    检查点之后才追加的词表 ID 的嵌入行清零（旧版就有、当时记 <unk> 的取 <unk> 那一行）。原来这里不清零，
-    拿旧版本练的检查点在新版本上评测时，新卡牌、遗物的嵌入是建网时的随机值（2026-11-17，猎人第 26,428 版在 v0.113.1 上评测时发现）。"""
-    blob = torch.load(path, map_location="cpu", weights_only=False)
-    net = PolicyValueNet(ModelConfig(**blob["config"]["model"])).eval()
-    load_state(net, blob["state"], blob.get("content_names"))
-    old_n, vocab_n = blob.get("vocab_n") or VOCAB_N_LEGACY, Catalog().vocab_size
-    if old_n < vocab_n:
-        with torch.no_grad():
-            n_unk = zero_new_vocab(net, old_n, vocab_n)
-        print(f"词表 {old_n} → {vocab_n} 项：新增 ID 的嵌入行已清零（其中 {n_unk} 个旧版记 <unk> 的取 <unk> 那一行）", flush=True)
-    return net, blob
+    """载入检查点，统一走 model.load_checkpoint（含 content_names 对齐、zero_new_vocab、infer_ready）。"""
+    return load_checkpoint(path, device="cpu", weights_only=False, infer_ready=True, vocab_n_legacy=VOCAB_N_LEGACY, verbose=True)
 
 
 class EnsembleNet(torch.nn.Module):
@@ -163,9 +152,14 @@ def main() -> None:
     res_path = out / f"runs_s{k}.jsonl"
     done = set()
     for f in out.glob("runs_s*.jsonl"):
-        for l in open(f, encoding="utf-8"):
-            if l.strip():
-                r = json.loads(l); done.add((r["asc"], r["seed"]))
+        with open(f, encoding="utf-8") as rf:
+            for l in rf:
+                if l.strip():
+                    try:
+                        r = json.loads(l)
+                        done.add((r["asc"], r["seed"]))
+                    except (json.JSONDecodeError, KeyError):
+                        pass
     names = (json.loads(Path(a.seeds_file).read_text(encoding="utf-8"))["seeds"][:a.runs] if a.seeds_file
              else [f"{a.seed_prefix}{j:04d}" for j in range(a.runs)])
     todo = [(asc, sd) for asc in range(lo, hi + 1) for sd in names]

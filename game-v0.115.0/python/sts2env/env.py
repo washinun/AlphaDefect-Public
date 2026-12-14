@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import selectors
 import shutil
 import struct
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -14,8 +16,14 @@ from .protocol import Obs, parse
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_DLL = REPO / "engine" / "Sts2Headless" / "bin" / "Release" / "net9.0" / "Sts2Headless.dll"
-_HOME_DOTNET = Path.home() / ".dotnet" / "dotnet"
-DOTNET = _HOME_DOTNET if _HOME_DOTNET.exists() else Path(shutil.which("dotnet") or "dotnet")
+_DOTNET_NAME = "dotnet.exe" if os.name == "nt" else "dotnet"
+_HOME_DOTNET = Path.home() / ".dotnet" / _DOTNET_NAME
+DOTNET = (
+    Path(os.environ["STS2_DOTNET"])
+    if os.environ.get("STS2_DOTNET")
+    else (_HOME_DOTNET if _HOME_DOTNET.is_file() else Path(shutil.which("dotnet") or _DOTNET_NAME))
+)
+MAX_OBS_BYTES = 64 * 1024 * 1024
 # Rust 引擎（rust-engine/，`sts2-serve frames` 与 C# 的 serve 同协议）；租用机上放 musl 静态版，用 STS2_RUST_BIN 指定
 RUST_BIN = Path(os.environ.get("STS2_RUST_BIN", REPO / "rust-engine" / "target" / "release" / "sts2-serve"))
 ENGINES = ("csharp", "rust")
@@ -43,7 +51,7 @@ class _Process:
         else:
             cmd = [str(DOTNET), str(dll), "serve"]
             env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_TieredPGO="1")
-            if _HOME_DOTNET.exists():
+            if DOTNET == _HOME_DOTNET:
                 env["DOTNET_ROOT"] = str(_HOME_DOTNET.parent)
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, env=env, bufsize=0)
 
@@ -60,6 +68,8 @@ class _Process:
     def recv(self) -> bytes:
         head = self._read(4)
         (n,) = struct.unpack("<i", head)
+        if n < 0 or n > MAX_OBS_BYTES:
+            raise EngineError(f"非法的帧长度 {n}（进程可能已退出，返回码 {self.p.poll()}）")
         body = self._read(n)
         if n >= 4 and struct.unpack_from("<i", body)[0] == -1:
             raise EngineError(body[4:].decode("utf-8"))
@@ -82,10 +92,25 @@ class _Process:
 
     def close(self) -> None:
         try:
-            self.send({"op": "close"})
-            self.p.wait(timeout=5)
+            if self.p.poll() is None:
+                self.send({"op": "close"})
+                self.p.wait(timeout=5)
         except Exception:
-            self.p.kill()
+            try:
+                self.p.kill()
+            except Exception:
+                pass
+            try:
+                self.p.wait(timeout=5)
+            except Exception:
+                pass
+        finally:
+            for pipe in (self.p.stdin, self.p.stdout):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
 
 
 class Sts2Env:
@@ -169,9 +194,18 @@ class VecEnv:
     def __init__(self, n: int, dll: Path = DEFAULT_DLL, labels: bool = False, log: Any = subprocess.DEVNULL,
                  engine: str | None = None):
         self._args = (dll, labels, log, engine or default_engine())
-        self.envs = [Sts2Env(*self._args) for _ in range(n)]
+        self.envs: list[Sts2Env] = []
+        try:
+            for _ in range(n):
+                self.envs.append(Sts2Env(*self._args))
+        except Exception:
+            for e in self.envs:
+                e.close()
+            raise
         self._pending: set[int] = set()
         self._sel: selectors.BaseSelector | None = None
+        self._win_q: queue.Queue | None = None
+        self._win_gen: list[int] = [0] * n
         self._failed: dict[int, EngineError] = {}      # 请求发不出去（进程已退出）的，下一次 recv_ready 当作引擎报错返回
 
     def __len__(self) -> int:
@@ -210,10 +244,7 @@ class VecEnv:
         except OSError as e:
             # 引擎进程在两次请求之间退出了（被外面结束等）：写管道报 BrokenPipeError。原来异常一路抛出、整轮评测作废；
             # 现在换一个新进程，这一局在下一次 recv_ready 里按引擎报错返回（调用方结束这一局、照常开下一局）
-            if self._sel is not None:
-                self._respawn(i)
-            else:
-                self.envs[i] = Sts2Env(*self._args)
+            self._respawn(i)
             self._failed[i] = EngineError(f"引擎进程已退出，请求发不出去（{type(e).__name__}）")
         self._pending.add(i)
 
@@ -221,12 +252,29 @@ class VecEnv:
         try:
             self.envs[i]._proc.send_step(action)
         except OSError as e:
-            if self._sel is not None:
-                self._respawn(i)
-            else:
-                self.envs[i] = Sts2Env(*self._args)
+            self._respawn(i)
             self._failed[i] = EngineError(f"引擎进程已退出，请求发不出去（{type(e).__name__}）")
         self._pending.add(i)
+
+    def _start_win_reader(self, i: int, gen: int, proc: _Process) -> None:
+        assert self._win_q is not None
+        q = self._win_q
+
+        def _loop():
+            while self._win_gen[i] == gen:
+                try:
+                    raw = proc.recv()
+                    q.put((i, gen, parse(raw), False))
+                except EngineError as e:
+                    dead = proc.p.poll() is not None or "引擎进程已退出" in str(e) or "非法的帧长度" in str(e)
+                    q.put((i, gen, e, dead))
+                    if dead:
+                        return
+                except Exception as e:
+                    q.put((i, gen, EngineError(f"引擎进程已退出（{type(e).__name__}: {e}）"), True))
+                    return
+
+        threading.Thread(target=_loop, daemon=True, name=f"sts2-win-recv-{i}-{gen}").start()
 
     def recv_ready(self, timeout: float | None = None) -> list[tuple[int, Obs | EngineError]]:
         """等到至少一个进程有结果，返回所有已就绪的 (进程下标, 观测)。
@@ -240,6 +288,31 @@ class VecEnv:
                 self._pending.discard(i)
             if out:
                 return out
+        if os.name == "nt":
+            if self._win_q is None:
+                self._win_q = queue.Queue()
+                for i, e in enumerate(self.envs):
+                    self._start_win_reader(i, self._win_gen[i], e._proc)
+            out: list[tuple[int, Obs | EngineError]] = []
+            try:
+                first = self._win_q.get(timeout=timeout)
+            except queue.Empty:
+                return []
+            items = [first]
+            while True:
+                try:
+                    items.append(self._win_q.get_nowait())
+                except queue.Empty:
+                    break
+            for i, gen, res, dead in items:
+                if gen != self._win_gen[i]:
+                    continue
+                if dead:
+                    self._respawn(i)
+                if i in self._pending:
+                    self._pending.discard(i)
+                    out.append((i, res))
+            return out
         if self._sel is None:
             self._sel = selectors.DefaultSelector()
             for i, e in enumerate(self.envs):
@@ -252,23 +325,38 @@ class VecEnv:
                 try:
                     out.append((i, parse(self.envs[i]._proc.recv())))
                 except EngineError as e:
-                    if self.envs[i]._proc.p.poll() is not None:
+                    if self.envs[i]._proc.p.poll() is not None or "引擎进程已退出" in str(e) or "非法的帧长度" in str(e):
                         self._respawn(i)
                     out.append((i, e))
+            elif self.envs[i]._proc.p.poll() is not None:
+                self._respawn(i)
         return out
 
     def _respawn(self, i: int) -> None:
-        self._sel.unregister(self.envs[i]._proc.p.stdout)
+        old = self.envs[i]
+        if self._sel is not None:
+            try:
+                self._sel.unregister(old._proc.p.stdout)
+            except Exception:
+                pass
+        self._win_gen[i] += 1
+        old.close()
         self.envs[i] = Sts2Env(*self._args)
-        self._sel.register(self.envs[i]._proc.p.stdout, selectors.EVENT_READ, i)
+        if self._sel is not None:
+            self._sel.register(self.envs[i]._proc.p.stdout, selectors.EVENT_READ, i)
+        if self._win_q is not None:
+            self._start_win_reader(i, self._win_gen[i], self.envs[i]._proc)
 
     @property
     def pending(self) -> set[int]:
         return self._pending
 
     def close(self) -> None:
+        for i in range(len(self._win_gen)):
+            self._win_gen[i] += 1
         if self._sel is not None:
             self._sel.close()
+            self._sel = None
         for e in self.envs:
             e.close()
 

@@ -128,7 +128,7 @@ static class Cli
                 int steps = 0;
                 for (int k = 0; k < n; k++)
                 {
-                    using var run = RunSession.StartCombat(new CombatSpec { Character = only ?? Chars[k % 5], Seed = $"P{k}", Act = k % 3, Encounter = encs[k % 4] });
+                    using var run = RunSession.StartCombat(new CombatSpec { Character = only ?? Chars[k % Chars.Length], Seed = $"P{k}", Act = k % 3, Encounter = encs[k % 4] });
                     for (var d = run.GetDecision(); d.Kind != DecisionKind.GameOver && d.Kind != DecisionKind.Stuck; d = run.GetDecision())
                     {
                         if (encode) Observation.Build(run, d, false).Serialize();

@@ -115,7 +115,7 @@ public sealed partial class Observation
     /// 格式 23 由格式 21 分出，不含格式 22，所以 V22 只在格式 22、28 为真；格式 22 里猎人也用的荆棘与凋萎看 V22T。
     /// 格式 24–28 含格式 23（V23 为真）；格式 25–28 含格式 24（V24 为真）；格式 26–28 含格式 25、26 的内容（V25、V26 为真）；V27 在格式 27、28 为真；
     /// 格式 28 = 格式 27 + 格式 22（V22 与 V23–V27 都为真）。</summary>
-    static bool V20, V21, V22, V23, V24, V25, V26, V27, V29;
+    [ThreadStatic] static bool V20, V21, V22, V23, V24, V25, V26, V27, V29;
     /// <summary>
     /// v0.113.0 的观测修正（2026-11-13，游戏更新v0.113.0/观测独立核查.md）：格式 19–23 与 25 都打开，格式 24 不打开（冻结成 Fool 第一批检查点用的帧）。
     /// 内容见 观测格式.md 四之七：瓦皮在格挡之前替玩家挨打、我方宠物的能力放我方区域且不输出招式、瓦皮遗物的最大生命与休息处“恢复”、浴巾浴袍进休息回血、
@@ -124,7 +124,7 @@ public sealed partial class Observation
     /// Fool 口径（没箭的射击牌、钉住、弹跳、重复射击、哇 爆破、啾 四肢与啾 坚定、Fool 的附带伤害与格挡、傻瓜、背包的箭数约束、Fx23 的 Fool 减攻击牌）。
     /// 只有这些情况出现时帧才变。环境变量 STS2_OBS_NO_FIX113=1 时只有格式 25 打开（格式 19–23 与这次修正之前逐字节相同，对拍、老模型直接上新版本用）。
     /// </summary>
-    static bool F113;
+    [ThreadStatic] static bool F113;
     static readonly bool NoFix113 = Environment.GetEnvironmentVariable("STS2_OBS_NO_FIX113") == "1";
     /// <summary>格式 22 的荆棘反伤与凋萎（格式 23 也有）。</summary>
     static bool V22T => V22 || V23;
@@ -140,4 +140,48 @@ public sealed partial class Observation
         MegaCrit.Sts2.Core.Models.Characters.Fool => FormatFool4,      // 2026-11-14 起 27（格式 24、25、26 的帧 reset 带 "obs_format" 仍可要）
         _ => FormatVersion,
     };
+
+    static void SetFormatFlags(int fmt)
+    {
+        V20 = fmt >= 20;
+        V21 = fmt >= 21;
+        V22 = fmt is 22 or 28 or 29;
+        V23 = fmt is 23 or 24 or 25 or 26 or 27 or 28 or 29;
+        V24 = fmt is 24 or 25 or 26 or 27 or 28 or 29;
+        V25 = fmt is 25 or 26 or 27 or 28 or 29;
+        V26 = fmt is 26 or 27 or 28 or 29;
+        V27 = fmt is 27 or 28 or 29;
+        V29 = fmt >= 29;
+        F113 = fmt is 25 or 26 or 27 or 28 or 29 || (fmt != 24 && !NoFix113);
+    }
+
+    static void ClearFormatFlags()
+    {
+        V20 = V21 = V22 = V23 = V24 = V25 = V26 = V27 = V29 = F113 = false;
+    }
+
+    /// <summary>
+    /// RunSession.WorstLossIfEndTurn wrapper: sets the character's format flags before running EndTurnPreview
+    /// and restores all thread-static flags in finally so loop_cut sees modern lethal/damage rules (V20..V29, F113).
+    /// </summary>
+    internal static float WorstLossForLoopCut(MegaCrit.Sts2.Core.Combat.ICombatState cs, MegaCrit.Sts2.Core.Entities.Players.Player me)
+    {
+        bool prev20 = V20, prev21 = V21, prev22 = V22, prev23 = V23, prev24 = V24, prev25 = V25, prev26 = V26, prev27 = V27, prev29 = V29, prevF113 = F113;
+        bool prevPaels = PaelsExtraTurn;
+        int prevShoved = HandShoved;
+        var prevEt29 = Et29Last;
+        SetFormatFlags(FormatOverride ?? FormatFor(me.Character));
+        try
+        {
+            EndTurnPreview(cs, me, out float worst, out _, out _, out _, out _);
+            return worst;
+        }
+        finally
+        {
+            V20 = prev20; V21 = prev21; V22 = prev22; V23 = prev23; V24 = prev24; V25 = prev25; V26 = prev26; V27 = prev27; V29 = prev29; F113 = prevF113;
+            PaelsExtraTurn = prevPaels;
+            HandShoved = prevShoved;
+            Et29Last = prevEt29;
+        }
+    }
 }

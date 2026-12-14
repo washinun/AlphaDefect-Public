@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from .env import DOTNET, EngineError, _Process
+from .env import DOTNET, EngineError, _HOME_DOTNET, _Process
 from .protocol import Obs, parse
 
 REPO = Path(__file__).resolve().parents[2]
@@ -43,7 +43,9 @@ class SimClient:
         if tables and not vocab:
             raise ValueError("用移植版观测编码器时词表与 sim_tables.json 都要给")
         self._proc = _Process.__new__(_Process)     # 只借它的读写；命令行多一个词表参数，自己拉起
-        env = dict(os.environ, DOTNET_ROOT=str(DOTNET.parent), DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_TieredPGO="1")
+        env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_TieredPGO="1")
+        if DOTNET == _HOME_DOTNET:
+            env["DOTNET_ROOT"] = str(_HOME_DOTNET.parent)
         self._proc.p = subprocess.Popen([str(DOTNET), str(self.dll), "serve"] + ([str(vocab)] if vocab else []) + ([str(tables)] if tables else []),
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, env=env, bufsize=0)
         self.inflight = 0          # 已发出、还没读的请求数
@@ -57,7 +59,7 @@ class SimClient:
 
     def recv_raw(self) -> bytes:
         """读一条回复的原始字节；出错时抛 EngineError（进程仍可用；进程退出时也是 EngineError）。"""
-        self.inflight -= 1
+        self.inflight = max(0, self.inflight - 1)
         return self._proc.recv()
 
     def drain(self) -> list[bytes | EngineError]:

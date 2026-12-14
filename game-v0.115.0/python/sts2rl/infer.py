@@ -179,7 +179,7 @@ class InferEngine:
 
     def run(self, r: Ragged) -> tuple[np.ndarray, np.ndarray]:
         t0 = time.perf_counter()
-        b = collate_ragged(r)
+        b = collate_ragged(r, attend=self.net.cfg.macro_attend)
         self.t_collate += time.perf_counter() - t0
         return self.run_batch(b)
 
@@ -220,10 +220,15 @@ def encode_ragged(r: Ragged, with_priv: bool = False) -> list:
     h = r.header
     if h.shape[1] < HEADER_INTS:
         h = np.pad(h, ((0, 0), (0, HEADER_INTS - h.shape[1])))
+    tf = r.tok_feats if r.tok_feats.shape[1] >= TOK_FEATS else np.pad(r.tok_feats, ((0, 0), (0, TOK_FEATS - r.tok_feats.shape[1])))
+    if tf.shape[1] > TOK_FEATS:
+        tf = tf[:, :TOK_FEATS]
     cf = r.cand_feats if r.cand_feats.shape[1] >= CAND_FEATS else np.pad(r.cand_feats, ((0, 0), (0, CAND_FEATS - r.cand_feats.shape[1])))
+    if cf.shape[1] > CAND_FEATS:
+        cf = cf[:, :CAND_FEATS]
     parts = [_REQ.pack(N, ST, SC, 1 if with_priv else 0), r.modes().astype(np.int32), h.astype(np.int32),
              np.diff(r.tok_off).astype(np.int32), np.diff(r.cand_off).astype(np.int32),
-             r.tok_ints.astype(np.int32), r.tok_feats.astype(np.float32)]
+             r.tok_ints.astype(np.int32), tf.astype(np.float32)]
     if with_priv:
         parts.append(r.tok_priv.astype(np.float32))
     parts += [r.cand_ints.astype(np.int32), cf.astype(np.float32)]
@@ -356,7 +361,7 @@ def serve(engine: InferEngine, path: str, wait_ms: float = 2.0, max_rows: int = 
         err, b = None, None
         try:
             r = reqs[0][1] if len(reqs) == 1 else Ragged.concat([q[1] for q in reqs])
-            b = collate_ragged(r)
+            b = collate_ragged(r, attend=engine.net.cfg.macro_attend)
         except Exception:
             import traceback
             err = traceback.format_exc()
@@ -404,9 +409,19 @@ def serve(engine: InferEngine, path: str, wait_ms: float = 2.0, max_rows: int = 
                     close(c)
                     continue
                 if typ == T_INFER:
+                    try:
+                        q = decode_ragged(body)
+                    except Exception as e:
+                        st["errors"] += 1
+                        log(f"推理请求解码失败：{e}")
+                        try:
+                            _send(c.sock, T_ERROR, [f"decode_ragged: {e}".encode("utf-8")])
+                        except OSError:
+                            close(c)
+                        continue
                     if not pending:
                         first_t = time.perf_counter()
-                    pending.append((c, decode_ragged(body)))
+                    pending.append((c, q))
                 elif typ == T_STATS:
                     _send(c.sock, T_STATS, [stats_json()])
                 st["t_recv"] += time.perf_counter() - tr

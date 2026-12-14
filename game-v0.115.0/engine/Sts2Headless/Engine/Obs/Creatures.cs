@@ -223,7 +223,7 @@ public sealed partial class Observation
         catch { return 0; }
     }
     /// <summary>F113：回合结束预演算出的、敌方回合会往玩家手里塞的牌数（会出手的敌人才算；FillHeader 用）。</summary>
-    static int HandShoved;
+    [ThreadStatic] static int HandShoved;
 
     /// <summary>MoveGains 里写死的（怪物类型，招式 ID）：selfcheck 核对这些招式在新版游戏里还在不在（招式改名时这里会静默失配）。</summary>
     internal static IEnumerable<(Type monster, string move)> MoveGainKeys => MoveGains.Keys;

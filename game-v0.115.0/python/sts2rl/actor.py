@@ -139,12 +139,15 @@ def run_actor(rank: int, cfg, weights_path: str, out_queue, stop_event) -> None:
     if cfg.actor_nice:
         try:
             os.nice(cfg.actor_nice)
-        except OSError:
+        except (AttributeError, OSError):
             pass
     try:
         _actor_loop(rank, cfg, weights_path, out_queue, stop_event)
     except Exception:
-        out_queue.put(("error", rank, traceback.format_exc()))
+        try:
+            out_queue.put(("error", rank, traceback.format_exc()), timeout=5.0)
+        except Exception:
+            pass
     finally:
         # 退出时不等待队列把剩余数据写完：学习进程可能已经不在，等待会让本进程永远挂住
         out_queue.cancel_join_thread()
@@ -628,6 +631,8 @@ def _actor_loop(rank: int, cfg, weights_path: str, out_queue, stop_event) -> Non
     tape_dir = os.path.join(cfg.run_dir, "run_replays")
     value_probe = ActorProbe(cfg, rank) if cfg.value_probe else None
     net = PolicyValueNet(cfg.model).eval()
+    from sts2env import protocol as _protocol
+    _protocol.set_pad_widths_for_model(cfg.model)
     # 跳过稳赢战斗（config.skip_easy，reports/跳过稳赢战斗方案.md）：结果头随权重换；判定、抽结果用单独的随机数，不改变课程抽样的随机数序列
     co = {"mod": CombatOutcomeHeads(cfg.model.d).eval(), "ok": False} if cfg.skip_easy else None
     skip_rng = np.random.default_rng(cfg.seed * 1000 + rank + 5555)
@@ -994,7 +999,7 @@ def _actor_loop(rank: int, cfg, weights_path: str, out_queue, stop_event) -> Non
                 # 运气校正的推演帧（config.luck_cv）拼在局面视图之后，同一遍前向得到它们的价值
                 cvo = [b for e in cv_ready for b in e[2]]
                 cvm = np.array([e[0].mode for e in cv_ready for _ in e[2]], dtype=modes.dtype)
-                bt = collate_ragged(Ragged.from_obs(obs + views + cvo, np.concatenate([modes, np.full(len(views), MODE_RUN), cvm])))
+                bt = collate_ragged(Ragged.from_obs(obs + views + cvo, np.concatenate([modes, np.full(len(views), MODE_RUN), cvm])), attend=net.cfg.macro_attend)
                 if net.fast:
                     for k_, v_ in packed_meta(bt.core_idx, bt.core_mask).items():
                         setattr(bt, k_, v_)
@@ -1144,7 +1149,7 @@ def _actor_loop(rank: int, cfg, weights_path: str, out_queue, stop_event) -> Non
                     if firsts:
                         sub = [obs[k] for k in firsts]
                         with torch.no_grad():
-                            bt = collate_ragged(Ragged.from_obs(sub, np.full(len(sub), MODE_RUN))).to(device)
+                            bt = collate_ragged(Ragged.from_obs(sub, np.full(len(sub), MODE_RUN)), attend=net.cfg.macro_attend).to(device)
                             _, _, _, ex = net.forward_all(bt)
                             co_pw = torch.sigmoid(ex["aux"][:, 0].float()).cpu().numpy()
                             co_vid = np.stack([held_potion_ids(o_) for o_ in sub])

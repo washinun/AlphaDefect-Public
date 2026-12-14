@@ -37,12 +37,12 @@ import torch  # noqa: E402
 from sts2env.env import EngineError, Sts2Env  # noqa: E402
 from sts2env.protocol import ActionKind, DecisionKind, Obs, TokenKind, Zone  # noqa: E402
 from sts2rl.actor import MODE_RUN  # noqa: E402
-from sts2rl.catalog import Catalog  # noqa: E402
 from sts2rl.features import Ragged, collate_ragged  # noqa: E402
 from sts2rl.greedy import merged_argmax  # noqa: E402
-from sts2rl.model import ModelConfig, PolicyValueNet, load_state, zero_new_vocab  # noqa: E402
+from sts2rl.model import PolicyValueNet, load_checkpoint  # noqa: E402
 
 VOCAB_N_LEGACY = 1873
+MAX_STEPS = 6000
 
 CHAR_ALIASES: dict[str, str] = {
     "necrobinder": "NECROBINDER",
@@ -71,12 +71,12 @@ CHAR_JA: dict[str, str] = {
     "SILENT": "サイレント",
 }
 
-DEFAULT_WEIGHTS: dict[str, str] = {
-    "NECROBINDER": "necrobinder_raw_v25875.pt",
-    "FOOL": "fool_ema_v24181.pt",
-    "IRONCLAD": "ironclad_ema_v24782.pt",
-    "DEFECT": "defect_main_v165018.pt",
-    "REGENT": "regent_ema_v54603.pt",
+DEFAULT_WEIGHTS: dict[str, tuple[str, ...]] = {
+    "NECROBINDER": ("necrobinder_raw_v25875.pt",),
+    "FOOL": ("fool_v0115_raw_v25880.pt", "fool_ema_v24181.pt"),
+    "IRONCLAD": ("ironclad_ema_v24782.pt",),
+    "DEFECT": ("defect_main_v165018.pt",),
+    "REGENT": ("regent_ema_v54603.pt",),
 }
 
 DK_JA: dict[int, str] = {
@@ -229,33 +229,30 @@ def resolve_character(raw: str) -> str:
 
 
 def resolve_ckpt(character: str, ckpt_arg: str | None) -> Path:
+    weights_dir = REPO_ROOT / "weights"
+    search_dirs = [weights_dir, *sorted((p for p in weights_dir.glob("files_*") if p.is_dir()), reverse=True)]
     if ckpt_arg:
         p = Path(ckpt_arg)
         if p.exists():
             return p
-        p2 = REPO_ROOT / "weights" / ckpt_arg
-        if p2.exists():
-            return p2
+        for d in search_dirs:
+            cand = d / ckpt_arg
+            if cand.exists():
+                return cand
         raise FileNotFoundError(f"チェックポイントが見つかりません: {ckpt_arg}")
-    fname = DEFAULT_WEIGHTS.get(character)
-    if not fname:
+    fnames = DEFAULT_WEIGHTS.get(character)
+    if not fnames:
         raise FileNotFoundError(f"{character} のデフォルト重みが設定されていません。--ckpt で指定してください。")
-    for cand in (REPO_ROOT / "weights" / fname, REPO_ROOT / "weights" / "files_v6" / fname, REPO_ROOT / "weights" / "files_v5" / fname):
-        if cand.exists():
-            return cand
-    raise FileNotFoundError(f"重みファイル {fname} が weights/ に見つかりません。")
+    for fname in fnames:
+        for d in search_dirs:
+            cand = d / fname
+            if cand.exists():
+                return cand
+    raise FileNotFoundError(f"重みファイル {', '.join(fnames)} が weights/ に見つかりません。")
 
 
 def load_model(ckpt_path: Path, device: str = "cpu"):
-    blob = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
-    net = PolicyValueNet(ModelConfig(**blob["config"]["model"])).eval()
-    load_state(net, blob["state"], blob.get("content_names"))
-    old_n, vocab_n = blob.get("vocab_n") or VOCAB_N_LEGACY, Catalog().vocab_size
-    if old_n < vocab_n:
-        with torch.no_grad():
-            zero_new_vocab(net, old_n, vocab_n)
-    net = net.to(device)
-    return net, blob
+    return load_checkpoint(ckpt_path, device=device, weights_only=True, infer_ready=True, vocab_n_legacy=VOCAB_N_LEGACY)
 
 
 def infer_obs(net: PolicyValueNet, obs: Obs, device: str = "cpu") -> tuple[int, np.ndarray, float]:
@@ -281,22 +278,40 @@ def _i(x) -> int:
     return int(round(float(x)))
 
 
-def format_token(obs: Obs, tok_idx: int, loc: JaLocalizer, enemy_counts: Counter[int]) -> str:
+def fmt_upgrade(up: int) -> str:
+    if up <= 0:
+        return ""
+    return "+" if up == 1 else f"+{up}"
+
+
+def run_file_stem(character: str, asc: int, seed: str, game_mode: str = "standard") -> str:
+    safe_seed = re.sub(r"[^A-Za-z0-9_-]", "_", seed).strip("_") or "seed"
+    mode_s = f"_{game_mode}" if game_mode != "standard" else ""
+    return f"{character}_A{asc}{mode_s}_{safe_seed}"
+
+
+def format_token(
+    obs: Obs,
+    tok_idx: int,
+    loc: JaLocalizer,
+    enemy_counts: Counter[int],
+    enemy_ordinals: dict[int, int] | None = None,
+) -> str:
     if tok_idx < 0 or tok_idx >= len(obs.tok_ints):
         return ""
     k, vid, z, _owner, aux = (int(v) for v in obs.tok_ints[tok_idx])
     f = obs.tok_feats[tok_idx]
     nm = loc.name(vid)
     if k == TokenKind.CARD:
-        up = _i(f[3])
-        up_s = "+" * up if up > 0 else ""
+        up_s = fmt_upgrade(_i(f[3]))
         ench = f"〈{loc.name(aux)}〉" if aux > 0 else ""
         return f"{nm}{up_s}{ench}"
     if k == TokenKind.CREATURE:
         if f[5] > 0.5:
             return "自分"
         hp, blk = _i(f[0]), _i(f[2])
-        slot = f"#{aux + 1}" if enemy_counts[vid] > 1 else ""
+        ord_n = enemy_ordinals.get(tok_idx) if enemy_ordinals is not None else None
+        slot = f"#{ord_n}" if enemy_counts[vid] > 1 and ord_n is not None else ""
         blk_s = f"/防御{blk}" if blk > 0 else ""
         return f"{nm}{slot}(HP{hp}{blk_s})"
     if k == TokenKind.MAP_NODE:
@@ -306,22 +321,29 @@ def format_token(obs: Obs, tok_idx: int, loc: JaLocalizer, enemy_counts: Counter
         val = _i(f[0])
         if vid <= 1 and aux > 0:
             return loc.name(aux)
-        if loc.vocab[vid].startswith("REWARD:GoldReward") and val > 0:
+        vkey = loc.vocab[vid] if 0 <= vid < len(loc.vocab) else ""
+        if vkey.startswith("REWARD:GoldReward") and val > 0:
             return f"ゴールド {val}G"
-        if aux > 0 and not loc.vocab[vid].startswith("MAPNODE:"):
+        if aux > 0 and not vkey.startswith("MAPNODE:"):
             return f"{nm}（{loc.name(aux)}）"
         return nm
     return nm
 
 
-def format_candidate(obs: Obs, idx: int, loc: JaLocalizer, enemy_counts: Counter[int]) -> str:
+def format_candidate(
+    obs: Obs,
+    idx: int,
+    loc: JaLocalizer,
+    enemy_counts: Counter[int],
+    enemy_ordinals: dict[int, int] | None = None,
+) -> str:
     ci = obs.cand_ints[idx]
     cf = obs.cand_feats[idx]
     ak = int(ci[0])
     a_idx, b_idx, kk = int(ci[1]), int(ci[2]), int(ci[3])
     f0, f1, f2 = _i(cf[0]), _i(cf[1]), _i(cf[2])
-    a_s = format_token(obs, a_idx, loc, enemy_counts)
-    b_s = format_token(obs, b_idx, loc, enemy_counts)
+    a_s = format_token(obs, a_idx, loc, enemy_counts, enemy_ordinals)
+    b_s = format_token(obs, b_idx, loc, enemy_counts, enemy_ordinals)
 
     if ak == ActionKind.END_TURN:
         return "ターン終了"
@@ -373,21 +395,25 @@ def extract_state_summary(obs: Obs, loc: JaLocalizer) -> dict:
 
     enemies = []
     enemy_counts: Counter[int] = Counter()
+    enemy_ordinals: dict[int, int] = {}
     player_blk = 0
     for j in np.flatnonzero(kind == TokenKind.CREATURE):
         f = tf[j]
         if f[5] > 0.5:
             player_blk = _i(f[2])
         elif zone[j] == Zone.ENEMY and f[3] > 0.5:
-            enemy_counts[int(vid[j])] += 1
-            enemies.append((int(vid[j]), int(ti[j, 4]), _i(f[0]), _i(f[1]), _i(f[2])))
+            v_id = int(vid[j])
+            enemy_counts[v_id] += 1
+            ord_n = enemy_counts[v_id]
+            enemy_ordinals[int(j)] = ord_n
+            enemies.append((v_id, ord_n, _i(f[0]), _i(f[1]), _i(f[2])))
 
     hand = []
     for j in np.flatnonzero((kind == TokenKind.CARD) & (zone == Zone.HAND)):
         f = tf[j]
-        up = _i(f[3])
-        cost = "X" if f[1] > 0.5 else str(_i(f[0]))
-        hand.append(f"{loc.name(int(vid[j]))}{'+' * up if up > 0 else ''}({cost})")
+        up_s = fmt_upgrade(_i(f[3]))
+        cost = "X" if abs(float(f[1]) - 1.0) < 0.5 else str(_i(f[0]))
+        hand.append(f"{loc.name(int(vid[j]))}{up_s}({cost})")
 
     relics = [int(vid[j]) for j in np.flatnonzero((kind == TokenKind.RELIC) & (zone == Zone.ALLY))]
     potions = [loc.name(int(vid[j])) for j in np.flatnonzero((kind == TokenKind.POTION) & (zone == Zone.ALLY))]
@@ -414,6 +440,7 @@ def extract_state_summary(obs: Obs, loc: JaLocalizer) -> dict:
         "in_combat": obs.in_combat,
         "enemies": enemies,
         "enemy_counts": enemy_counts,
+        "enemy_ordinals": enemy_ordinals,
         "hand": hand,
         "relics": relics,
         "potions": potions,
@@ -513,8 +540,8 @@ def format_guide_markdown(
                 cur_turn = st["turn"]
                 hand_s = "、".join(st["hand"]) if st["hand"] else "なし"
                 foes_s = " / ".join(
-                    f"{loc.name(v)}{f'#{slot+1}' if st['enemy_counts'][v] > 1 else ''}(HP{hp}/{mhp})"
-                    for v, slot, hp, mhp, _b in st["enemies"]
+                    f"{loc.name(v)}{f'#{ord_n}' if st['enemy_counts'][v] > 1 else ''}(HP{hp}/{mhp})"
+                    for v, ord_n, hp, mhp, _b in st["enemies"]
                 )
                 lines.append(f"- **ターン {cur_turn}**（エナジー {st['energy']}/{st['max_energy']}、HP {st['hp']}、敵: {foes_s}）")
                 lines.append(f"  - 手札: {hand_s}")
@@ -530,7 +557,7 @@ def format_guide_markdown(
     if records:
         last_st = records[-1]["state"]
         if last_st["deck"]:
-            cnt = Counter(f"{loc.name(v)}{'+' * u if u > 0 else ''}" for v, u in last_st["deck"])
+            cnt = Counter(f"{loc.name(v)}{fmt_upgrade(u)}" for v, u in last_st["deck"])
             deck_s = "、".join(f"{k}{f' ×{n}' if n > 1 else ''}" for k, n in sorted(cnt.items()))
             lines += ["", "## 最終デッキ", deck_s]
         if last_st["relics"]:
@@ -557,7 +584,7 @@ def cmd_solve(args) -> None:
         prev_dec = DecisionKind.MAP
         last_encounter = ""
 
-        while not obs.done and not obs.stuck and obs.num_actions > 0:
+        while not obs.done and not obs.stuck and obs.num_actions > 0 and len(records) < MAX_STEPS:
             if obs.extra and "combat" in obs.extra:
                 c = obs.extra["combat"]
                 rm = ROOM_JA.get(c.get("room", ""), c.get("room", ""))
@@ -568,7 +595,7 @@ def cmd_solve(args) -> None:
             st = extract_state_summary(obs, loc)
             auto_notes = detect_auto_claims(prev_relics, prev_gold, prev_dec, obs, st, loc) if records else []
             act, probs, _val = infer_obs(net, obs, args.device)
-            cand_texts = [format_candidate(obs, i, loc, st["enemy_counts"]) for i in range(obs.num_actions)]
+            cand_texts = [format_candidate(obs, i, loc, st["enemy_counts"], st["enemy_ordinals"]) for i in range(obs.num_actions)]
             others = [cand_texts[i] for i in np.argsort(-probs) if i != act]
 
             records.append({
@@ -585,10 +612,13 @@ def cmd_solve(args) -> None:
             prev_gold = st["gold"]
             prev_dec = obs.decision
             obs = env.step(act)
+        if len(records) >= MAX_STEPS and not obs.done:
+            print(f"警告: 最大ステップ数 ({MAX_STEPS}) に達したため途中で打ち切りました。", file=sys.stderr)
 
     elapsed = time.perf_counter() - t0
     md = format_guide_markdown(character, args.asc, args.seed, args.game_mode, blob, records, obs, loc, elapsed)
-    out_path = Path(args.out) if args.out else (REPO_ROOT / "out" / "guides" / f"{character}_A{args.asc}_{args.seed}.md")
+    stem = run_file_stem(character, args.asc, args.seed, args.game_mode)
+    out_path = Path(args.out) if args.out else (REPO_ROOT / "out" / "guides" / f"{stem}.md")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(md, encoding="utf-8")
 
@@ -607,12 +637,21 @@ def cmd_play(args) -> None:
     net, blob = load_model(ckpt_path, args.device)
     req = build_reset_req(character, args.asc, args.seed, blob, args.game_mode)
 
-    session_path = REPO_ROOT / "out" / "sessions" / f"{character}_A{args.asc}_{args.seed}.json"
+    stem = run_file_stem(character, args.asc, args.seed, args.game_mode)
+    session_path = REPO_ROOT / "out" / "sessions" / f"{stem}.json"
     history: list[int] = []
     if args.resume and session_path.exists():
-        saved = json.loads(session_path.read_text(encoding="utf-8"))
-        history = [int(x) for x in saved.get("actions", [])]
-        print(f"前回のセッションから {len(history)} 手を復元します...", flush=True)
+        try:
+            saved = json.loads(session_path.read_text(encoding="utf-8"))
+            saved_mode = saved.get("game_mode", "standard")
+            if saved_mode != args.game_mode:
+                print(f"警告: 保存セッションのモード ({saved_mode}) が現在 ({args.game_mode}) と異なるため最初から開始します。", file=sys.stderr)
+            else:
+                history = [int(x) for x in saved.get("actions", [])]
+                print(f"前回のセッションから {len(history)} 手を復元します...", flush=True)
+        except Exception as e:
+            print(f"警告: セッションファイルの読込に失敗したため最初から開始します ({e})。", file=sys.stderr)
+            history = []
 
     with Sts2Env(dll=DEFAULT_DLL, labels=True) as env:
         vocab = env.vocab()
@@ -624,7 +663,14 @@ def cmd_play(args) -> None:
                 r["replay"] = list(history)
             return run_reset(env, r)
 
-        obs = replay_to_history()
+        try:
+            obs = replay_to_history()
+        except EngineError as e:
+            if not history:
+                raise
+            print(f"警告: セッション復元リプレイに失敗したため最初から開始します ({e})。", file=sys.stderr)
+            history = []
+            obs = replay_to_history()
         prev_relics: list[int] = []
         prev_gold = obs.gold
         prev_dec = obs.decision
@@ -644,8 +690,8 @@ def cmd_play(args) -> None:
                     print(f"\n  ★ {note}")
             first_step = False
 
-            act, probs, val = infer_obs(net, obs, args.device)
-            cand_texts = [format_candidate(obs, i, loc, st["enemy_counts"]) for i in range(obs.num_actions)]
+            act, probs, _val = infer_obs(net, obs, args.device)
+            cand_texts = [format_candidate(obs, i, loc, st["enemy_counts"], st["enemy_ordinals"]) for i in range(obs.num_actions)]
 
             print("\n" + "-" * 64)
             dk = DK_JA.get(obs.decision, "選択")
@@ -664,8 +710,8 @@ def cmd_play(args) -> None:
                 print(f"  選択内容: {st['sel_text']}")
             if obs.in_combat:
                 foes_s = " / ".join(
-                    f"{loc.name(v)}{f'#{slot+1}' if st['enemy_counts'][v] > 1 else ''}(HP{hp}/{mhp}{f' 防御{blk}' if blk else ''})"
-                    for v, slot, hp, mhp, blk in st["enemies"]
+                    f"{loc.name(v)}{f'#{ord_n}' if st['enemy_counts'][v] > 1 else ''}(HP{hp}/{mhp}{f' 防御{blk}' if blk else ''})"
+                    for v, ord_n, hp, mhp, blk in st["enemies"]
                 )
                 print(f"  敵  : {foes_s}")
                 print(f"  手札: {'、'.join(st['hand']) if st['hand'] else 'なし'}")
@@ -686,7 +732,8 @@ def cmd_play(args) -> None:
             while True:
                 try:
                     raw = input("入力 [Enter=推奨 / 番号 / u / p / d / q]: ").strip().lower()
-                except EOFError:
+                except (EOFError, KeyboardInterrupt):
+                    print()
                     raw = "q"
                 if raw == "":
                     chosen = act
@@ -711,7 +758,7 @@ def cmd_play(args) -> None:
                     break
                 if raw == "d":
                     if st["deck"]:
-                        cnt = Counter(f"{loc.name(v)}{'+' * u if u > 0 else ''}" for v, u in st["deck"])
+                        cnt = Counter(f"{loc.name(v)}{fmt_upgrade(u)}" for v, u in st["deck"])
                         print("  デッキ  :", "、".join(f"{k}{f'×{n}' if n > 1 else ''}" for k, n in sorted(cnt.items())))
                     print("  レリック:", "、".join(loc.name(r) for r in st["relics"]))
                     continue
@@ -721,14 +768,27 @@ def cmd_play(args) -> None:
                     env.snapshot(0)
                     sim_obs = obs
                     sim_steps = 0
-                    while not sim_obs.done and not sim_obs.stuck and sim_obs.num_actions > 0:
-                        sa, _, _ = infer_obs(net, sim_obs, args.device)
-                        sim_obs = env.step(sa)
-                        sim_steps += 1
-                    dt = time.perf_counter() - t0
-                    res_s = "クリア見込み！" if sim_obs.victory else f"Act {sim_obs.act + 1}・第{sim_obs.floor}層で敗北見込み"
-                    print(f"  → 予測結果: {res_s}（残り {sim_steps} 手 / {dt:.1f} 秒）")
-                    obs = env.restore(0)
+                    aborted = False
+                    try:
+                        while not sim_obs.done and not sim_obs.stuck and sim_obs.num_actions > 0 and sim_steps < MAX_STEPS:
+                            sa, _, _ = infer_obs(net, sim_obs, args.device)
+                            sim_obs = env.step(sa)
+                            sim_steps += 1
+                    except (KeyboardInterrupt, EngineError) as e:
+                        aborted = True
+                        print(f"\n  → シミュレートを中断しました ({type(e).__name__}: {e})")
+                    finally:
+                        obs = env.restore(0)
+                        env.drop(0)
+                    if not aborted:
+                        dt = time.perf_counter() - t0
+                        if sim_steps >= MAX_STEPS and not sim_obs.done:
+                            res_s = f"最大手数 ({MAX_STEPS}) 到達で打切り"
+                        elif sim_obs.victory:
+                            res_s = "クリア見込み！"
+                        else:
+                            res_s = f"Act {sim_obs.act + 1}・第{sim_obs.floor}層で敗北見込み"
+                        print(f"  → 予測結果: {res_s}（残り {sim_steps} 手 / {dt:.1f} 秒）")
                     continue
                 if raw.isdigit():
                     num = int(raw)
@@ -754,31 +814,54 @@ def cmd_play(args) -> None:
 
 
 def interactive_wizard() -> argparse.Namespace:
-    print("=" * 60)
-    print(" Slay the Spire 2 (v0.115.0) MODなし 日本語AIアドバイザー")
-    print("=" * 60)
-    print("モードを選んでください:")
-    print("  1. シード一括手順書を作成（おすすめ・数秒で勝敗判定＋全手順を保存）")
-    print("  2. リアルタイム対話ガイド（1手ずつ確認しながら実機でプレイ）")
-    m = input("番号 [1]: ").strip() or "1"
-    mode = "play" if m == "2" else "solve"
+    try:
+        print("=" * 60)
+        print(" Slay the Spire 2 (v0.115.0) MODなし 日本語AIアドバイザー")
+        print("=" * 60)
+        print("モードを選んでください:")
+        print("  1. シード一括手順書を作成（おすすめ・数秒で勝敗判定＋全手順を保存）")
+        print("  2. リアルタイム対話ガイド（1手ずつ確認しながら実機でプレイ）")
+        m = input("番号 [1]: ").strip() or "1"
+        mode = "play" if m == "2" else "solve"
 
-    print("\nキャラクターを選んでください:")
-    print("  1. ネクロバインダー (NECROBINDER)")
-    print("  2. フール (FOOL)")
-    print("  3. アイアンクラッド (IRONCLAD)")
-    print("  4. ディフェクト (DEFECT)")
-    print("  5. リージェント (REGENT)")
-    c_map = {"1": "NECROBINDER", "2": "FOOL", "3": "IRONCLAD", "4": "DEFECT", "5": "REGENT"}
-    c_raw = input("番号またはキャラ名 [1]: ").strip() or "1"
-    character = c_map.get(c_raw, c_raw)
+        print("\nキャラクターを選んでください:")
+        print("  1. ネクロバインダー (NECROBINDER)")
+        print("  2. フール (FOOL)")
+        print("  3. アイアンクラッド (IRONCLAD)")
+        print("  4. ディフェクト (DEFECT)")
+        print("  5. リージェント (REGENT)")
+        c_map = {"1": "NECROBINDER", "2": "FOOL", "3": "IRONCLAD", "4": "DEFECT", "5": "REGENT"}
+        while True:
+            c_raw = input("番号またはキャラ名 [1]: ").strip() or "1"
+            try:
+                character = resolve_character(c_map.get(c_raw, c_raw))
+                break
+            except ValueError as e:
+                print(f"  {e}")
 
-    asc_raw = input("\nアセンション (0〜10) [0]: ").strip() or "0"
-    asc = int(asc_raw)
+        while True:
+            asc_raw = input("\nアセンション (0〜10) [0]: ").strip() or "0"
+            try:
+                asc = int(asc_raw)
+                if 0 <= asc <= 10:
+                    break
+            except ValueError:
+                pass
+            print("  0〜10 の整数を入力してください。")
 
-    seed = ""
-    while not seed:
-        seed = input("\n実機画面右上のシード文字列を入力: ").strip()
+        seed = ""
+        while not seed:
+            seed = input("\n実機画面右上のシード文字列を入力: ").strip()
+
+        resume = False
+        if mode == "play":
+            sess = REPO_ROOT / "out" / "sessions" / f"{run_file_stem(character, asc, seed, 'standard')}.json"
+            if sess.exists():
+                ans = input(f"\n保存済みセッション ({sess.name}) から再開しますか？ [Y/n]: ").strip().lower()
+                resume = ans in ("", "y", "yes")
+    except (EOFError, KeyboardInterrupt):
+        print("\n中断しました。")
+        sys.exit(0)
 
     return argparse.Namespace(
         mode=mode,
@@ -789,16 +872,16 @@ def interactive_wizard() -> argparse.Namespace:
         device="cpu",
         game_mode="standard",
         out=None,
-        resume=False,
+        resume=resume,
     )
 
 
 def main() -> None:
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stdin.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+    for stream in (sys.stdout, sys.stderr, sys.stdin):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
 
     torch.set_num_threads(min(4, os.cpu_count() or 2))
 
@@ -816,6 +899,8 @@ def main() -> None:
         ap.add_argument("--out", "-o", default=None, help="solve時の手順書出力先(.md)")
         ap.add_argument("--resume", action="store_true", help="play時に保存済みセッションから再開")
         args = ap.parse_args()
+        if not (0 <= args.asc <= 10):
+            ap.error("--asc は 0〜10 の範囲で指定してください。")
 
     if args.mode == "solve":
         cmd_solve(args)

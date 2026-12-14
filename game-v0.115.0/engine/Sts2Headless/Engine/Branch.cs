@@ -106,10 +106,14 @@ public static class Branch
         foreach (var t in Enum.GetValues<RunRngType>()) s.Rng.MockRng(t, Mix(salt, 100 + (ulong)t));
         Field(typeof(AbstractOdds), "_rng").SetValue(s.Odds.UnknownMapPoint, s.Rng.GetRng(RunRngType.UnknownMapPoint));
         // 3. 玩家随机数
+        var oddsRngField = Field(typeof(AbstractOdds), "_rng");
         foreach (var p in s.Players)
         {
             var rngs = (System.Collections.IDictionary)Field(typeof(PlayerRngSet), "_rngs").GetValue(p.PlayerRng)!;
             foreach (var t in Enum.GetValues<PlayerRngType>()) rngs[t] = new Rng(Mix(salt, 200 + (ulong)t));
+            var rewardsRng = rngs[PlayerRngType.Rewards]!;
+            oddsRngField.SetValue(p.PlayerOdds.CardRarity, rewardsRng);
+            oddsRngField.SetValue(p.PlayerOdds.PotionReward, rewardsRng);
             // 4. 遗物袋
             ShuffleBag(p.RelicGrabBag, new Rng(Mix(salt, 300)));
         }
@@ -155,6 +159,8 @@ public static class Branch
             foreach (var c in cards) pile.AddInternal(c, -1, silent: true);
             info["draw_reshuffled"] = cards.Count;
         }
+        PerfPatches.InvalidateThreadCaches();
+        Observation.InvalidateThreadCaches();
         return info;
     }
 }

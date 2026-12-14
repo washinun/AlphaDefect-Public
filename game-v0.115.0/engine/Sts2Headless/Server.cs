@@ -129,6 +129,8 @@ public static class Server
             CloneSlots.Put(slot, snap);
             return System.Text.Encoding.UTF8.GetBytes($"{{\"slot\":{slot},\"objects\":{snap.Objects},\"ms\":{snap.CaptureMs:F3}}}");
         }
+        try
+        {
         while ((line = reader.ReadLine()) != null)
         {
             if (line.Length == 0) continue;
@@ -141,8 +143,10 @@ public static class Server
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     if (run == null || decision == null) throw new InvalidOperationException("尚未 reset");
                     if (fastAction < 0 || fastAction >= decision.Choices.Count) throw new ArgumentOutOfRangeException("action", $"共 {decision.Choices.Count} 个候选，收到 {fastAction}");
+                    var curDecision = decision;
+                    decision = null;
+                    run.Choose(curDecision, fastAction);
                     tape.Add(fastAction);
-                    run.Choose(decision, fastAction);
                     Time("step", sw);
                     decision = run.GetDecision();
                     if (decision.Kind == DecisionKind.Stuck)
@@ -215,11 +219,30 @@ public static class Server
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     if (op == "reset")
                     {
+                        // Parse and validate request arguments before mutating global engine settings
+                        string mode = req.TryGetProperty("mode", out var m) ? m.GetString()! : "run";
+                        string gmode = req.TryGetProperty("game_mode", out var gmv) && gmv.ValueKind == JsonValueKind.String ? gmv.GetString()!.ToLowerInvariant() : "standard";
+                        var parsedMode = gmode switch
+                        {
+                            "standard" => MegaCrit.Sts2.Core.Runs.GameMode.Standard,
+                            "dread" => MegaCrit.Sts2.Core.Runs.GameMode.Dread,
+                            _ => throw new ArgumentException($"game_mode 只能是 standard 或 dread，收到 {gmode}"),
+                        };
+                        int bonusHp = req.TryGetProperty("bonus_hp", out var bhp) && bhp.ValueKind == JsonValueKind.Number ? bhp.GetInt32() : 0;
+                        if (bonusHp is < 0 or > 500) throw new ArgumentException($"bonus_hp 须在 0–500，收到 {bonusHp}");
+                        CombatSpec? combatSpec = mode == "combat"
+                            ? (req.GetProperty("spec").Deserialize<CombatSpec>(JsonOptions) ?? throw new ArgumentException("spec 不能为空"))
+                            : null;
+                        ActStartSnapshot? actStart = mode != "combat" && req.TryGetProperty("act_start", out var ast) && ast.ValueKind == JsonValueKind.Object
+                            ? ast.Deserialize<ActStartSnapshot>(JsonOptions) : null;
+                        string? runChar = mode != "combat" ? req.GetProperty("character").GetString()! : null;
+                        int runAsc = mode != "combat" ? req.GetProperty("ascension").GetInt32() : 0;
+                        string? runSeed = mode != "combat" ? req.GetProperty("seed").GetString()! : null;
+
                         lastReset = line; tape.Clear(); detailLogged = false; GodotShim.LastErrorFull = "";   // 报错全文只留这一局的
                         run?.Dispose();
                         run = null; decision = null;   // 开局失败时不能留着已释放的旧会话
                         labels = req.TryGetProperty("labels", out var lb) && lb.GetBoolean();
-                        string mode = req.TryGetProperty("mode", out var m) ? m.GetString()! : "run";
                         snapshots = mode != "combat" && req.TryGetProperty("snapshots", out var sn) && sn.GetBoolean();
                         inCombat = false;
                         Observation.RouteSummary = mode != "combat" && req.TryGetProperty("route_summary", out var rsum) && rsum.GetBoolean();
@@ -235,26 +258,13 @@ public static class Server
                         RunSession.StallTurns = req.TryGetProperty("stall_turns", out var stl) && stl.ValueKind == JsonValueKind.Number ? stl.GetInt32() : 0;
                         RewardsFlow.AutoRelics = !(req.TryGetProperty("auto_relics", out var ar) && ar.ValueKind == JsonValueKind.False);
                         ActStart.Export = snapshots; ActStart.Pending = null;
-                        // 游戏模式："game_mode":"dread" 为恐惧模式（同恐惧线 d36b03f），不带或 "standard" 为标准模式
-                        string gmode = req.TryGetProperty("game_mode", out var gmv) && gmv.ValueKind == JsonValueKind.String ? gmv.GetString()!.ToLowerInvariant() : "standard";
-                        HeadlessRun.Mode = gmode switch
-                        {
-                            "standard" => MegaCrit.Sts2.Core.Runs.GameMode.Standard,
-                            "dread" => MegaCrit.Sts2.Core.Runs.GameMode.Dread,
-                            _ => throw new ArgumentException($"game_mode 只能是 standard 或 dread，收到 {gmode}"),
-                        };
-                        // 训练加血（HeadlessRun.BonusHp，铁甲战士决策记录第 24 条）："bonus_hp": N 时建局最大生命与当前生命各加 N；不带为 0
-                        int bonusHp = req.TryGetProperty("bonus_hp", out var bhp) && bhp.ValueKind == JsonValueKind.Number ? bhp.GetInt32() : 0;
-                        if (bonusHp is < 0 or > 500) throw new ArgumentException($"bonus_hp 须在 0–500，收到 {bonusHp}");
+                        HeadlessRun.Mode = parsedMode;
                         HeadlessRun.BonusHp = bonusHp;
-                        // 整局可带 "act_start"（开幕快照，见 ActStart）：从那一幕开局
-                        ActStartSnapshot? actStart = mode != "combat" && req.TryGetProperty("act_start", out var ast) && ast.ValueKind == JsonValueKind.Object
-                            ? ast.Deserialize<ActStartSnapshot>(JsonOptions) : null;
                         run = mode == "combat"
-                            ? RunSession.StartCombat(req.GetProperty("spec").Deserialize<CombatSpec>(JsonOptions)!)
+                            ? RunSession.StartCombat(combatSpec!)
                             : actStart != null
-                                ? RunSession.StartFromAct(req.GetProperty("character").GetString()!, req.GetProperty("ascension").GetInt32(), req.GetProperty("seed").GetString()!, actStart)
-                                : RunSession.Start(req.GetProperty("character").GetString()!, req.GetProperty("ascension").GetInt32(), req.GetProperty("seed").GetString()!);
+                                ? RunSession.StartFromAct(runChar!, runAsc, runSeed!, actStart)
+                                : RunSession.Start(runChar!, runAsc, runSeed!);
                         Time("reset", sw);
                         Tail(req, run, record: false);
                         Time("replay", sw);
@@ -274,8 +284,10 @@ public static class Server
                         if (run == null || decision == null) throw new InvalidOperationException("尚未 reset");
                         int a = req.GetProperty("action").GetInt32();
                         if (a < 0 || a >= decision.Choices.Count) throw new ArgumentOutOfRangeException("action", $"共 {decision.Choices.Count} 个候选，收到 {a}");
+                        var curDecision = decision;
+                        decision = null;
+                        run.Choose(curDecision, a);
                         tape.Add(a);
-                        run.Choose(decision, a);
                         Time("step", sw);
                     }
                     else if (op == "reseed")
@@ -335,7 +347,7 @@ public static class Server
                     Time("decision", sw);
                     var obs = Observation.Build(run, decision, labels);
                     if (snapshots) obs.Extra = Snapshot.Extra(decision, ref inCombat);
-                    if (autoSingle) obs.Extra = obs.Extra is { Length: > 1 } ex ? $"{{\"auto_steps\":{autoSteps}," + ex[1..] : $"{{\"auto_steps\":{autoSteps}}}";
+                    if (autoSingle) obs.Extra = obs.Extra is { Length: > 2 } ex ? $"{{\"auto_steps\":{autoSteps}," + ex[1..] : $"{{\"auto_steps\":{autoSteps}}}";
                     obsReply = obs;
                     Time(decision.Kind == DecisionKind.Map ? "encode_map" : "encode", sw);
                     if (req.TryGetProperty("snapshot", out var snapSlot) && snapSlot.ValueKind == JsonValueKind.Number)
@@ -366,6 +378,11 @@ public static class Server
                 stdout.Write(reply);
             }
             stdout.Flush();
+        }
+        }
+        finally
+        {
+            run?.Dispose();
         }
         if (System.Environment.GetEnvironmentVariable("STS2_TIMING") != null)
             foreach (var (k, (t, n)) in timing) Console.Error.WriteLine($"[timing] {k,-9} {n,7} 次  平均 {t / Math.Max(1, n):F3} ms  共 {t / 1000:F1} s");

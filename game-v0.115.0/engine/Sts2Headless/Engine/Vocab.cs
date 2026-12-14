@@ -15,7 +15,18 @@ public static class Vocab
     /// <summary>运行中遇到的未知键（及次数），供 catalog 命令追加进词表。</summary>
     public static readonly Dictionary<string, int> Missing = new();
 
-    public static string DefaultPath => AppContext.GetData("Sts2Vocab") as string ?? "vocab.txt";
+    public static string DefaultPath
+    {
+        get
+        {
+            var env = Environment.GetEnvironmentVariable("STS2_VOCAB");
+            if (!string.IsNullOrWhiteSpace(env)) return env;
+            if (AppContext.GetData("Sts2Vocab") is string cfg && File.Exists(cfg)) return cfg;
+            var rel = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "catalog", "vocab.txt"));
+            if (File.Exists(rel)) return rel;
+            return AppContext.GetData("Sts2Vocab") as string ?? "vocab.txt";
+        }
+    }
     public static int Count => Keys.Count;
     public static IReadOnlyList<string> AllKeys => Keys;
 
@@ -90,6 +101,7 @@ public static class Vocab
     }
 
     static int _loadGen;
+    internal static int LoadGen => _loadGen;
     [ThreadStatic] static int _cacheGen;
     [ThreadStatic] static Dictionary<ModelId, string>? _modelKeyCache;
     [ThreadStatic] static Dictionary<ModelId, int>? _modelIdCache;

@@ -336,13 +336,7 @@ class PolicyValueNet(nn.Module):
             self.kind_x = nn.Embedding(4, d)
             nn.init.normal_(self.kind_x.weight, std=0.02)
         _features.ATTEND = cfg.macro_attend
-        # 模型不用 v29 新列时，parse() 只补齐到模型需要的列数（22/14），省掉约 30% 无效零列的拷贝与跨进程传输
-        if cfg.obs_v29:
-            _protocol.PAD_TOK_FEATS = _protocol.TOK_FEATS
-            _protocol.PAD_CAND_FEATS = _protocol.CAND_FEATS
-        else:
-            _protocol.PAD_TOK_FEATS = _protocol.TOK_FEATS_V28 if cfg.obs_v27 else _protocol.TOK_FEATS_V26
-            _protocol.PAD_CAND_FEATS = _protocol.CAND_FEATS_V28 if cfg.obs_v26 else _protocol.CAND_FEATS_V25
+        # 注意：不在此处修改 _protocol.PAD_TOK_FEATS / PAD_CAND_FEATS（多模型共存时会互相破坏；单模型采集进程在 actor.py 显式配置）
         # 学习端提速（2026-10-27，决策记录 144；离线测速见 tools/learner_bench.py、决策记录 141）：fast=True 时注意力改为“打包变长”
         # （所有样本的记录首尾相接，逐记录的层一次算完，注意力用嵌套张量的 SDPA，不分组、不填充），按下标取行改用 index_select
         # （反向是 index_add，不走按下标排序的 indexing_backward）。与原实现数学等价（fp32 下输出差约 1e-5），只在显卡上生效。
@@ -991,3 +985,42 @@ def use_tf32() -> None:
 
 def masked_categorical(logits: torch.Tensor) -> torch.distributions.Categorical:
     return torch.distributions.Categorical(logits=logits)
+
+
+def load_checkpoint(
+    path: str | Path,
+    device: str | torch.device = "cpu",
+    *,
+    ema: bool = False,
+    weights_only: bool = True,
+    infer_ready: bool = True,
+    vocab_n_legacy: int = 1873,
+    verbose: bool = False,
+) -> tuple[PolicyValueNet, dict]:
+    """Unified checkpoint loader handling ModelConfig, content_names alignment, zero_new_vocab, and infer_ready()."""
+    from .catalog import Catalog
+
+    blob = torch.load(str(path), map_location="cpu", weights_only=weights_only)
+    net = PolicyValueNet(ModelConfig(**blob["config"]["model"])).eval()
+    raw_state = blob["state"]
+    if ema:
+        if blob.get("ema_state"):
+            state = blob["ema_state"]
+        elif blob.get("ema"):
+            ema_d = blob["ema"]
+            state = {k: (ema_d[k].to(v.dtype) if k in ema_d else v) for k, v in raw_state.items()}
+        else:
+            state = raw_state
+    else:
+        state = raw_state
+    load_state(net, state, blob.get("content_names"))
+    old_n, vocab_n = blob.get("vocab_n") or vocab_n_legacy, Catalog().vocab_size
+    if old_n < vocab_n:
+        with torch.no_grad():
+            n_unk = zero_new_vocab(net, old_n, vocab_n)
+        if verbose:
+            print(f"词表 {old_n} → {vocab_n} 项：新增 ID 的嵌入行已清零（其中 {n_unk} 个旧版记 <unk> 的取 <unk> 那一行）", flush=True)
+    net = net.to(device)
+    if infer_ready and hasattr(net, "infer_ready"):
+        net.infer_ready()
+    return net, blob

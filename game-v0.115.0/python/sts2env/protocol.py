@@ -82,9 +82,28 @@ CAND_INTS, CAND_FEATS = 5, 20
 CAND_FEATS_V28 = 14     # 版本 26–28 每个候选 14 个特征（版本 29 加了 14–19）
 CAND_FEATS_V25 = 12     # 版本 19–25 每个候选 12 个特征（版本 26 加了 12、13：这一步当场得到的能量、之后进手的牌数）
 CAND_FEATS_V18 = 8      # 版本 18 及以前每个候选 8 个特征（版本 19 加了 8–11：当场格挡、冰霜被动变化、做完这一步结束回合的预计掉血、剩余生命）
-# parse() 时默认补齐的目标列数；模型不需要 v29 新列（obs_v29=False）时，PolicyValueNet 会按需设为 22/14，省掉每帧无效零填充与跨进程拷贝
+# parse() 时默认补齐的目标列数；单模型采集进程可调用 set_pad_widths_for_model() 按需缩小（如 22/14），
+# 省掉每帧无效零填充与跨进程拷贝；PolicyValueNet.__init__ 不再改写此全局，避免多模型共存时相互破坏
 PAD_TOK_FEATS = TOK_FEATS
 PAD_CAND_FEATS = CAND_FEATS
+
+
+def set_pad_widths(tok_feats: int = TOK_FEATS, cand_feats: int = CAND_FEATS) -> None:
+    """Explicitly configure parse() target column widths for single-model worker processes."""
+    global PAD_TOK_FEATS, PAD_CAND_FEATS
+    PAD_TOK_FEATS = max(TOK_FEATS_V26, min(TOK_FEATS, int(tok_feats)))
+    PAD_CAND_FEATS = max(CAND_FEATS_V18, min(CAND_FEATS, int(cand_feats)))
+
+
+def set_pad_widths_for_model(mcfg) -> None:
+    """Configure parse() column widths to match a single ModelConfig without padding unused v29 columns."""
+    if getattr(mcfg, "obs_v29", False):
+        set_pad_widths(TOK_FEATS, CAND_FEATS)
+    else:
+        set_pad_widths(
+            TOK_FEATS_V28 if getattr(mcfg, "obs_v27", False) else TOK_FEATS_V26,
+            CAND_FEATS_V28 if getattr(mcfg, "obs_v26", False) else CAND_FEATS_V25,
+        )
 
 
 class DecisionKind(IntEnum):
@@ -213,7 +232,7 @@ class Obs:
         return int(self.header[16]), int(self.header[17])
 
 
-def parse(buf: bytes) -> Obs:
+def parse(buf: bytes, pad_tok_feats: int | None = None, pad_cand_feats: int | None = None) -> Obs:
     ver = int(np.frombuffer(buf, dtype=np.int32, count=1)[0])
     if ver not in COMPAT_VERSIONS:
         raise ValueError(f"观测格式版本不符：引擎 {ver}，Python {FORMAT_VERSION}")
@@ -228,17 +247,19 @@ def parse(buf: bytes) -> Obs:
         off += count * 4
         return arr
 
+    ptf = PAD_TOK_FEATS if pad_tok_feats is None else pad_tok_feats
+    pcf = PAD_CAND_FEATS if pad_cand_feats is None else pad_cand_feats
     tok_ints = take(np.int32, n * TOK_INTS, (n, TOK_INTS))
     ntf = tok_feats_n(ver)
     tok_feats = take(np.float32, n * ntf, (n, ntf))
-    if ntf < PAD_TOK_FEATS:     # 旧版本的帧：补 0 到当前需要的列数
-        tok_feats = np.pad(tok_feats, ((0, 0), (0, PAD_TOK_FEATS - ntf)))
+    if ntf < ptf:     # 旧版本的帧：补 0 到当前需要的列数
+        tok_feats = np.pad(tok_feats, ((0, 0), (0, ptf - ntf)))
     tok_priv = take(np.float32, n * TOK_PRIV, (n, TOK_PRIV))
     cand_ints = take(np.int32, m * CAND_INTS, (m, CAND_INTS))
     ncf = CAND_FEATS if ver >= 29 else CAND_FEATS_V28 if ver >= 26 else CAND_FEATS_V25 if ver >= 19 else CAND_FEATS_V18
     cand_feats = take(np.float32, m * ncf, (m, ncf))
-    if ncf < PAD_CAND_FEATS:    # 旧版本的帧：补 0 到当前需要的列数
-        cand_feats = np.pad(cand_feats, ((0, 0), (0, PAD_CAND_FEATS - ncf)))
+    if ncf < pcf:    # 旧版本的帧：补 0 到当前需要的列数
+        cand_feats = np.pad(cand_feats, ((0, 0), (0, pcf - ncf)))
     label_len = int(np.frombuffer(buf, dtype=np.int32, count=1, offset=off)[0])
     off += 4
     labels = json.loads(buf[off:off + label_len].decode("utf-8")) if label_len else []
