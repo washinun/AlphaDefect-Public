@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 from collections import Counter
 from pathlib import Path
@@ -493,6 +494,35 @@ def run_reset(env: Sts2Env, req: dict) -> Obs:
     return parse(env._proc.recv())
 
 
+def format_run_result(obs: Obs, steps: int = 0, max_steps: int = MAX_STEPS, *, preview: bool = False) -> str:
+    if obs.victory:
+        return "クリア見込み！" if preview else "クリア！"
+    if obs.stuck:
+        return f"進行停止（エンジンエラー / Act {obs.act + 1}・第 {obs.floor} 層）"
+    if not obs.done and steps >= max_steps:
+        return f"最大ステップ数 ({max_steps}) 到達で打切り（Act {obs.act + 1}・第 {obs.floor} 層）"
+    if not obs.done and obs.num_actions <= 0:
+        return f"進行停止（選択肢なし / Act {obs.act + 1}・第 {obs.floor} 層）"
+    if preview:
+        return f"Act {obs.act + 1}・第 {obs.floor} 層で敗北見込み"
+    return f"Act {obs.act + 1}・第 {obs.floor} 層で敗北"
+
+
+def extract_stuck_detail(log_file, start_offset: int = 0) -> str | None:
+    try:
+        log_file.flush()
+        log_file.seek(start_offset)
+        raw = log_file.read()
+    except Exception:
+        return None
+    text = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    for line in reversed(text.splitlines()):
+        s = line.strip()
+        if s.startswith("[stuck]"):
+            return s.removeprefix("[stuck]").strip()
+    return None
+
+
 def format_guide_markdown(
     character: str,
     ascension: int,
@@ -503,13 +533,21 @@ def format_guide_markdown(
     final_obs: Obs,
     loc: JaLocalizer,
     elapsed_s: float,
+    stuck_detail: str | None = None,
 ) -> str:
     char_ja = CHAR_JA.get(character, character)
-    result_str = "クリア！" if final_obs.victory else f"Act {final_obs.act + 1}・第 {final_obs.floor} 層で終了"
+    result_str = format_run_result(final_obs, len(records), MAX_STEPS)
     lines = [
         f"# {char_ja} A{ascension} シード `{seed}` 手順書",
         "",
         f"- **結果**: {result_str}（総決定数: {len(records)} ステップ / 計算時間: {elapsed_s:.1f} 秒）",
+    ]
+    if final_obs.stuck:
+        detail_s = f" 詳細: `{stuck_detail}`" if stuck_detail else ""
+        lines.append(f"- **警告**: 敗北ではなく、ヘッドレスエンジンの進行停止（`stuck`）により途中で打ち切られました。{detail_s}")
+    elif not final_obs.done:
+        lines.append("- **警告**: ラン完了前に途中で打ち切られました。")
+    lines += [
         f"- **モード**: {'ドレッド' if game_mode == 'dread' else '標準'} / **モデル**: v{blob.get('version')}（obs_format {blob.get('obs_format')}）",
         "- **実機プレイ時の注意**:",
         "  - **ゴールド報酬**および**デメリットのないレリック**（通常宝箱・エリート報酬など）はエンジン側で自動回収されます。実機でも**必ず回収**してください。",
@@ -574,55 +612,65 @@ def cmd_solve(args) -> None:
     req = build_reset_req(character, args.asc, args.seed, blob, args.game_mode)
 
     t0 = time.perf_counter()
-    with Sts2Env(dll=DEFAULT_DLL, labels=True) as env:
-        vocab = env.vocab()
-        loc = JaLocalizer(Path(os.environ["STS2_GAME_DIR"]), vocab)
-        obs = run_reset(env, req)
-        records: list[dict] = []
-        prev_relics: list[int] = []
-        prev_gold = 0
-        prev_dec = DecisionKind.MAP
-        last_encounter = ""
+    stuck_detail: str | None = None
+    with tempfile.TemporaryFile() as err_log:
+        with Sts2Env(dll=DEFAULT_DLL, labels=True, log=err_log) as env:
+            vocab = env.vocab()
+            loc = JaLocalizer(Path(os.environ["STS2_GAME_DIR"]), vocab)
+            obs = run_reset(env, req)
+            records: list[dict] = []
+            prev_relics: list[int] = []
+            prev_gold = 0
+            prev_dec = DecisionKind.MAP
+            last_encounter = ""
 
-        while not obs.done and not obs.stuck and obs.num_actions > 0 and len(records) < MAX_STEPS:
-            if obs.extra and "combat" in obs.extra:
-                c = obs.extra["combat"]
-                rm = ROOM_JA.get(c.get("room", ""), c.get("room", ""))
-                last_encounter = f"{loc.encounter_name(c.get('encounter', ''))}（{rm}）"
-            elif not obs.in_combat:
-                last_encounter = ""
+            while not obs.done and not obs.stuck and obs.num_actions > 0 and len(records) < MAX_STEPS:
+                if obs.extra and "combat" in obs.extra:
+                    c = obs.extra["combat"]
+                    rm = ROOM_JA.get(c.get("room", ""), c.get("room", ""))
+                    last_encounter = f"{loc.encounter_name(c.get('encounter', ''))}（{rm}）"
+                elif not obs.in_combat:
+                    last_encounter = ""
 
-            st = extract_state_summary(obs, loc)
-            auto_notes = detect_auto_claims(prev_relics, prev_gold, prev_dec, obs, st, loc) if records else []
-            act, probs, _val = infer_obs(net, obs, args.device)
-            cand_texts = [format_candidate(obs, i, loc, st["enemy_counts"], st["enemy_ordinals"]) for i in range(obs.num_actions)]
-            others = [cand_texts[i] for i in np.argsort(-probs) if i != act]
+                st = extract_state_summary(obs, loc)
+                auto_notes = detect_auto_claims(prev_relics, prev_gold, prev_dec, obs, st, loc) if records else []
+                act, probs, _val = infer_obs(net, obs, args.device)
+                cand_texts = [format_candidate(obs, i, loc, st["enemy_counts"], st["enemy_ordinals"]) for i in range(obs.num_actions)]
+                others = [cand_texts[i] for i in np.argsort(-probs) if i != act]
 
-            records.append({
-                "decision": obs.decision,
-                "state": st,
-                "encounter": last_encounter,
-                "chosen": act,
-                "chosen_text": cand_texts[act],
-                "other_texts": others,
-                "auto_notes": auto_notes,
-            })
+                records.append({
+                    "decision": obs.decision,
+                    "state": st,
+                    "encounter": last_encounter,
+                    "chosen": act,
+                    "chosen_text": cand_texts[act],
+                    "other_texts": others,
+                    "auto_notes": auto_notes,
+                })
 
-            prev_relics = st["relics"]
-            prev_gold = st["gold"]
-            prev_dec = obs.decision
-            obs = env.step(act)
-        if len(records) >= MAX_STEPS and not obs.done:
-            print(f"警告: 最大ステップ数 ({MAX_STEPS}) に達したため途中で打ち切りました。", file=sys.stderr)
+                prev_relics = st["relics"]
+                prev_gold = st["gold"]
+                prev_dec = obs.decision
+                obs = env.step(act)
+            if obs.stuck:
+                stuck_detail = extract_stuck_detail(err_log)
+                msg = f"警告: エンジンが進行停止 (stuck) したため途中で終了しました（Act {obs.act + 1}・第 {obs.floor} 層）。"
+                if stuck_detail:
+                    msg += f" 詳細: {stuck_detail}"
+                print(msg, file=sys.stderr)
+            elif len(records) >= MAX_STEPS and not obs.done:
+                print(f"警告: 最大ステップ数 ({MAX_STEPS}) に達したため途中で打ち切りました。", file=sys.stderr)
 
     elapsed = time.perf_counter() - t0
-    md = format_guide_markdown(character, args.asc, args.seed, args.game_mode, blob, records, obs, loc, elapsed)
+    md = format_guide_markdown(
+        character, args.asc, args.seed, args.game_mode, blob, records, obs, loc, elapsed, stuck_detail=stuck_detail
+    )
     stem = run_file_stem(character, args.asc, args.seed, args.game_mode)
     out_path = Path(args.out) if args.out else (REPO_ROOT / "out" / "guides" / f"{stem}.md")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(md, encoding="utf-8")
 
-    status = "クリア！" if obs.victory else f"敗北（Act {obs.act + 1}・第 {obs.floor} 層）"
+    status = format_run_result(obs, len(records), MAX_STEPS)
     print("=" * 60)
     print(f"キャラ: {CHAR_JA.get(character, character)} / A{args.asc} / シード: {args.seed}")
     print(f"結果  : {status}（{len(records)} ステップ / {elapsed:.1f} 秒）")
@@ -653,7 +701,7 @@ def cmd_play(args) -> None:
             print(f"警告: セッションファイルの読込に失敗したため最初から開始します ({e})。", file=sys.stderr)
             history = []
 
-    with Sts2Env(dll=DEFAULT_DLL, labels=True) as env:
+    with tempfile.TemporaryFile() as err_log, Sts2Env(dll=DEFAULT_DLL, labels=True, log=err_log) as env:
         vocab = env.vocab()
         loc = JaLocalizer(Path(os.environ["STS2_GAME_DIR"]), vocab)
 
@@ -765,6 +813,8 @@ def cmd_play(args) -> None:
                 if raw == "p":
                     print("  現在地点から最後までAIで先行シミュレート中...", flush=True)
                     t0 = time.perf_counter()
+                    err_log.flush()
+                    log_pos = err_log.seek(0, os.SEEK_END)
                     env.snapshot(0)
                     sim_obs = obs
                     sim_steps = 0
@@ -782,13 +832,12 @@ def cmd_play(args) -> None:
                         env.drop(0)
                     if not aborted:
                         dt = time.perf_counter() - t0
-                        if sim_steps >= MAX_STEPS and not sim_obs.done:
-                            res_s = f"最大手数 ({MAX_STEPS}) 到達で打切り"
-                        elif sim_obs.victory:
-                            res_s = "クリア見込み！"
-                        else:
-                            res_s = f"Act {sim_obs.act + 1}・第{sim_obs.floor}層で敗北見込み"
+                        res_s = format_run_result(sim_obs, sim_steps, MAX_STEPS, preview=True)
                         print(f"  → 予測結果: {res_s}（残り {sim_steps} 手 / {dt:.1f} 秒）")
+                        if sim_obs.stuck:
+                            detail = extract_stuck_detail(err_log, start_offset=log_pos)
+                            if detail:
+                                print(f"  → 詳細: {detail}")
                     continue
                 if raw.isdigit():
                     num = int(raw)
@@ -808,8 +857,13 @@ def cmd_play(args) -> None:
         print("\n" + "=" * 64)
         if obs.victory:
             print(f" ラン終了: クリアおめでとうございます！（総手数 {len(history)}）")
+        elif obs.stuck:
+            print(f" ラン中断: {format_run_result(obs)}（総手数 {len(history)}）")
+            detail = extract_stuck_detail(err_log)
+            if detail:
+                print(f" 詳細: {detail}")
         else:
-            print(f" ラン終了: Act {obs.act + 1}・第 {obs.floor} 層で終了（総手数 {len(history)}）")
+            print(f" ラン終了: {format_run_result(obs)}（総手数 {len(history)}）")
         print("=" * 64)
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import importlib.util
 import struct
 import subprocess
@@ -80,6 +81,65 @@ class TestAdvisorAndEnv(unittest.TestCase):
             cand_feats=np.zeros((0, protocol.CAND_FEATS), np.float32),
         )
         self.assertEqual(ja.format_token(oob, 0, loc, Counter()), "#9999")
+
+    def test_run_result_and_stuck_reporting(self) -> None:
+        def _make_obs(*, done: bool = False, victory: bool = False, stuck: bool = False, act: int = 2, floor: int = 44, n_act: int = 0) -> protocol.Obs:
+            h = np.zeros(protocol.HEADER_INTS, np.int32)
+            h[1] = protocol.DecisionKind.STUCK if stuck else (protocol.DecisionKind.GAME_OVER if done else protocol.DecisionKind.COMBAT)
+            h[3] = n_act
+            h[4] = int(done)
+            h[5] = int(victory)
+            h[6] = act
+            h[7] = floor
+            h[15] = int(stuck)
+            return protocol.Obs(
+                header=h,
+                tok_ints=np.zeros((0, protocol.TOK_INTS), np.int32),
+                tok_feats=np.zeros((0, protocol.TOK_FEATS), np.float32),
+                tok_priv=np.zeros((0, protocol.TOK_PRIV), np.float32),
+                cand_ints=np.zeros((n_act, protocol.CAND_INTS), np.int32),
+                cand_feats=np.zeros((n_act, protocol.CAND_FEATS), np.float32),
+            )
+
+        self.assertEqual(ja.format_run_result(_make_obs(done=True, victory=True)), "クリア！")
+        self.assertEqual(ja.format_run_result(_make_obs(done=True, victory=False, act=2, floor=44)), "Act 3・第 44 層で敗北")
+        self.assertEqual(
+            ja.format_run_result(_make_obs(done=False, stuck=True, act=2, floor=44)),
+            "進行停止（エンジンエラー / Act 3・第 44 層）",
+        )
+        self.assertEqual(
+            ja.format_run_result(_make_obs(done=False, stuck=False, n_act=1, act=1, floor=20), steps=6000, max_steps=6000),
+            "最大ステップ数 (6000) 到達で打切り（Act 2・第 20 層）",
+        )
+        self.assertEqual(
+            ja.format_run_result(_make_obs(done=False, stuck=False, n_act=0, act=0, floor=5)),
+            "進行停止（選択肢なし / Act 1・第 5 層）",
+        )
+
+        buf = io.BytesIO(b"[serve] ready\n[stuck] NullReferenceException in GetOwner\n[stuck-detail] {...}\n")
+        self.assertEqual(ja.extract_stuck_detail(buf), "NullReferenceException in GetOwner")
+
+        class _DummyLoc:
+            vocab: list[str] = []
+
+            def name(self, vid: int) -> str:
+                return f"#{vid}"
+
+        md = ja.format_guide_markdown(
+            "FOOL",
+            5,
+            "TESTSEED",
+            "standard",
+            {"version": 1, "obs_format": 27},
+            [],
+            _make_obs(done=False, stuck=True, act=2, floor=44),
+            _DummyLoc(),
+            1.2,
+            stuck_detail="NullReferenceException in GetOwner",
+        )
+        self.assertIn("進行停止（エンジンエラー / Act 3・第 44 層）", md)
+        self.assertIn("**警告**: 敗北ではなく", md)
+        self.assertIn("NullReferenceException in GetOwner", md)
 
     def test_process_rejects_negative_frame_length_and_closes_cleanly(self) -> None:
         mock_code = textwrap.dedent(

@@ -91,9 +91,11 @@ public static class PerfPatches
 /// RunState.IterateHookListeners.
 /// Does not restate any game method: wraps IterateHookListeners and Hook.* via Harmony Prefix/Postfix/Finalizer.
 /// - During Observation.Frozen (encode/decision): caches listener arrays per FrozenEpoch.
-/// - During step (non-frozen): validates an O(1) structural version stamp across combat/run List&lt;T&gt;._version
-///   counters and mutation generation, reusing immutable AbstractModel[] filtered arrays across consecutive
-///   hook calls with zero risk of re-entrant collection modification.
+/// - During step (non-frozen): only for verified synchronous filtered hooks (ActiveHookSlot > 0), validates
+///   an O(1) structural version stamp across combat/run List&lt;T&gt;._version counters and mutation generation,
+///   reusing immutable AbstractModel[] filtered arrays across consecutive hook calls. Async/unfiltered hooks
+///   (ActiveHookSlot == 0) always fall through to the game's lazy iterator so mid-iteration listener mutations
+///   (such as HexPower.AfterDeath clearing Hexed afflictions) never yield detached models.
 /// ThreadStatic caches are automatically skipped by ClonePolicy.SkipStatic.
 /// </summary>
 public static class HookListenerPool
@@ -381,7 +383,10 @@ public static class HookListenerPool
             __state.BuildFrozen = true;
             return true;
         }
-        if (StepCacheEnabled && TryCombatStamp(__instance, out ulong stamp))
+        // Never materialize an eager AbstractModel[] snapshot for async/unfiltered hooks (ActiveHookSlot == 0):
+        // those hooks can mutate listeners mid-iteration (e.g. HexPower.AfterDeath detaching Hexed afflictions),
+        // which causes a pre-snapshotted array to yield detached models and crash HookPlayerChoiceContext.GetOwner.
+        if (StepCacheEnabled && HookDispatchFilter.ActiveHookSlot > 0 && TryCombatStamp(__instance, out ulong stamp))
         {
             if (slot.HasStepStamp && slot.StepStamp == stamp && ReferenceEquals(slot.Instance, __instance))
             {
@@ -440,7 +445,8 @@ public static class HookListenerPool
             __state.BuildFrozen = true;
             return true;
         }
-        if (StepCacheEnabled && (__0 == null || __0 is CombatState) && TryRunStamp(__instance, __0 as CombatState, out ulong stamp))
+        // Never materialize an eager AbstractModel[] snapshot for async/unfiltered hooks (ActiveHookSlot == 0).
+        if (StepCacheEnabled && HookDispatchFilter.ActiveHookSlot > 0 && (__0 == null || __0 is CombatState) && TryRunStamp(__instance, __0 as CombatState, out ulong stamp))
         {
             if (slot.HasStepStamp && slot.StepStamp == stamp && ReferenceEquals(slot.Instance, __instance) && ReferenceEquals(slot.Arg, __0))
             {
