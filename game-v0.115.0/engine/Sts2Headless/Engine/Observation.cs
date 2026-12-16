@@ -297,11 +297,15 @@ public sealed partial class Observation
                 cmp = a.up.CompareTo(b.up);
                 return cmp != 0 ? cmp : a.pos.CompareTo(b.pos);
             });
+            // reset 带 "canonical_draw":true 时，ID 与升级次数都相同的牌再按记录的公开内容排（DrawTies.cs；不带时同原来，按真实顺序）
+            var tied = CanonicalDraw ? new List<(CardModel card, int start)>(ds.Count) : null;
             for (int i = 0; i < ds.Count; i++)
             {
                 var t = ds[i];
+                tied?.Add((t.c, NumTokens));
                 AddCard(t.c, Zone.Draw, priv0: n > 1 ? t.pos / (float)(n - 1) : 0);
             }
+            if (tied != null) SortDrawTies(tied);
         }
         foreach (var c in pcs.DiscardPile.Cards) AddCard(c, Zone.Discard);
         foreach (var c in pcs.ExhaustPile.Cards) AddCard(c, Zone.Exhaust);

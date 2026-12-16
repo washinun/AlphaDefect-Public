@@ -129,7 +129,8 @@ Engine and observation (details in [22](22_engine_updates.md)):
 | `engine/Sts2Headless/Engine/Obs/`, `Obs/Characters/` | encoder split by area and character; formats 20–23 |
 | `engine/Sts2Headless/Engine/Compat/GameCompat.cs` | registry of by-name game lookups and Harmony patches |
 | `engine/Sts2Headless/SelfCheck.cs` | `selfcheck` command |
-| `engine/Sts2Headless/Server.cs`, `Engine/RunSession.cs` | `resolve` request; reset options `obs_format`, `loop_cut`, `stall_turns` |
+| `engine/Sts2Headless/Server.cs`, `Engine/RunSession.cs` | `resolve` request; reset options `obs_format`, `loop_cut`, `stall_turns`, `canonical_draw` |
+| `engine/Sts2Headless/Engine/Obs/DrawTies.cs` | `canonical_draw`: draw-pile ties ordered by public token content |
 | `engine/Sts2Headless/Engine/StateProbe.cs` | `op state` reports pets (Osty) |
 | `engine/catalog/vocab.txt` | adds `STAT:STARS` (2,287 keys) |
 | `engine/card_stats/codex_regent_*`, `codex_silent_*` | community card statistics for the Regent and the Silent (Spire Codex) |

@@ -112,12 +112,9 @@ public sealed partial class Observation
                 case ForgottenRitual when CombatManager.Instance.History.Entries.OfType<MegaCrit.Sts2.Core.Combat.History.Entries.CardExhaustedEntry>()
                                              .Any(e => e.HappenedThisTurn(cs)):
                     en += Var("Energy"); break;
+                case SteadyCadence: draw += MegaCrit.Sts2.Core.Commands.MelodyCmd.MelodyCount(me); break;
                 case CompileDriver:
                     if (c.DynamicVars.TryGetValue("CalculatedCards", out var cc) && cc is MegaCrit.Sts2.Core.Localization.DynamicVars.CalculatedVar cv) draw += (float)cv.Calculate(tgt) * plays;
-                    break;
-                // v0.115.0：平稳韵律抽“旋律数”张后法失全部旋律，重放时第二次起抽 0 张，不乘打出次数
-                case SteadyCadence:
-                    if (c.DynamicVars.TryGetValue("CalculatedCards", out var cc2) && cc2 is MegaCrit.Sts2.Core.Localization.DynamicVars.CalculatedVar cv2) draw += (float)cv2.Calculate(tgt);
                     break;
                 case DaggerThrow or EscapePlan: draw += plays; break;
                 case KiHop when arrowed: draw += Var("Cards") * plays; break;

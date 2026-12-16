@@ -238,8 +238,14 @@ public sealed partial class Observation
         for (int i = 0; i < known; i++)
             AddCard(draw[i], (Zone)((int)Zone.DrawTop1 + Math.Min(i, 2)), priv0: n > 1 ? i / (float)(n - 1) : 0);
         // 公开观测按 ID 排序，真实位置放进特权特征
+        // reset 带 "canonical_draw":true 时，ID 与升级次数都相同的牌再按记录的公开内容排（DrawTies.cs；不带时同原来，按真实顺序）
+        var tied = CanonicalDraw ? new List<(CardModel card, int start)>() : null;
         foreach (var (c, pos) in draw.Select((c, i) => (c, i)).Skip(known).OrderBy(t => Vocab.Model(t.c), StringComparer.Ordinal).ThenBy(t => t.c.CurrentUpgradeLevel))
+        {
+            tied?.Add((c, NumTokens));
             AddCard(c, Zone.Draw, priv0: n > 1 ? pos / (float)(n - 1) : 0);
+        }
+        if (tied != null) SortDrawTies(tied);
         foreach (var c in pcs.DiscardPile.Cards) AddCard(c, Zone.Discard);
         foreach (var c in pcs.ExhaustPile.Cards) AddCard(c, Zone.Exhaust);
         // 版本 14：打出牌堆里正在结算的牌（选牌、选目标等打到一半的决策时才有；如内存清理、燃烧契约让你选一张消耗的牌）

@@ -201,11 +201,12 @@ class TreeSearchAdvisor(H.HeadlessSearchAdvisor):
         try:
             ws = [H._Worker(self._dll, self.config.engine_log) for _ in range(max(1, int(self.config.procs)))]
             # 预热（同 boss_pimc.Runner.warm）：.NET 第一次跑要 JIT，第一次拍快照要找一遍静态根，先各走一遍；不影响之后的结果（槽位 0 作废）
+            reseed = self.config.world_reseed_options()
             warm = {"op": "reset", "mode": "run", "character": "FOOL", "ascension": 10, "seed": "TREEWARM", "labels": False,
-                    "replay": [0] * 30, "reseed": 1, "first": 0, "snapshot": 0, **EXTRA}
+                    "replay": [0] * 30, "reseed": 1, "first": 0, "snapshot": 0, **EXTRA, **reseed}
             for w in ws:
                 w.send(warm)
-                w.send({"op": "restore", "slot": 0, "reseed": 2, "first": 0})
+                w.send({"op": "restore", "slot": 0, "reseed": 2, "first": 0, **reseed})
                 w.send({"op": "drop"})
             for w in ws:
                 for _ in range(3):
@@ -445,7 +446,9 @@ class TreeSearchAdvisor(H.HeadlessSearchAdvisor):
             base.setdefault(k, self.mirror_extra[k])
         hist = self._hist
         key = (self._run_no, str(self._run.get("seed")))
-        rs = {"reseed": int(w["seed"]) & 0xFFFFFFFF, "first": int(w["cand"]), "auto_single": True}
+        # Always send both switches so the engine's compatibility marker cannot change this search.
+        rs = {"reseed": int(w["seed"]) & 0xFFFFFFFF, "first": int(w["cand"]), "auto_single": True,
+              **self.config.world_reseed_options()}
         pre = []
         st = self.wroot[j]
         if st is None or st[0] != key or st[1] > len(hist):

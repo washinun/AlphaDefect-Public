@@ -59,6 +59,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 EXTRA = {"loop_cut": True, "stall_turns": 20}       # 同评测（eval_stall_turns 20）
 MODE_COMBAT = 0
+# 推演世界只用公开信息（决策记录 214）。训练采集的 reset 请求（actor 的 t.req）带 privileged、future_content、oracle（只给价值头的特权记录），
+# 采集端搜索（sts2rl/actor_search.py）把它当 base 传进来时，推演帧会带类型 17（整局预生成内容）、20（预知记录）的记录，
+# 而 strip_priv 只清 tok_priv，这些记录照样进价值头。所以发给推演进程的 reset 一律去掉这几个键
+PRIVATE_REQ = ("privileged", "future_content", "oracle")
+
+
+def public_req(req: dict) -> dict:
+    return {k: v for k, v in req.items() if k not in PRIVATE_REQ}
 
 
 def build(a) -> None:
@@ -226,6 +234,7 @@ class Runner:
     def _world_reqs(self, j: int, w: dict, base: dict, hist: list[int]) -> list[dict]:
         """把世界 w 交给第 j 个推演进程要发的请求：最后一个的回复是这个世界的第一帧，之前的（跟根）回复丢掉。"""
         a = self.a
+        base = public_req(base)
         rs = {"reseed": int(w["seed"]) & 0xFFFFFFFF, "first": int(w["cand"])}
         if a.keep_top:
             rs["keep_top"] = True
@@ -335,7 +344,7 @@ class Runner:
                     continue
                 w = queue.pop(0)
                 w.update(left=left0, steps=0, frame=None)
-                wk.send({**base, "labels": False, "replay": list(hist), "reseed": int(w["seed"]) & 0xFFFFFFFF, "first": int(w["cand"])})
+                wk.send({**public_req(base), "labels": False, "replay": list(hist), "reseed": int(w["seed"]) & 0xFFFFFFFF, "first": int(w["cand"])})
                 busy[j] = w
             if not busy:
                 break

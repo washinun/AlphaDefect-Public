@@ -193,6 +193,18 @@ def cand_map(real: Obs, sim: Obs) -> tuple[list[int] | None, str]:
 
 # ---------- 推演用的出手与估值（可替换）
 
+PRIVATE_KINDS = (int(TokenKind.FUTURE_CONTENT), int(TokenKind.ORACLE))
+
+
+def assert_public(tok_ints: np.ndarray) -> None:
+    """strip_priv 的估值不许见到只给价值头的特权记录（类型 17 整局预生成内容、20 预知记录）：清 tok_priv 去不掉它们，
+    带进来就是搜索在用私有信息（推演的 reset 带了 privileged + future_content / oracle）。不用 assert 语句，python -O 下照样拦"""
+    bad = np.isin(tok_ints[:, 0], PRIVATE_KINDS)
+    if bad.any():
+        kinds = sorted({int(k) for k in tok_ints[bad, 0]})
+        raise AssertionError(f"strip_priv 的估值收到 {int(bad.sum())} 条特权记录（类型 {kinds}）：推演的 reset 不应带 privileged / future_content / oracle")
+
+
 class Evaluator:
     """rollout(frames, leaf, keys) → (每帧的出手, 每帧的估值)。leaf[i] 为真的帧要估值、不用出手；否则要出手、估值不用。
     keys[i] 为 (世界种子, 推演步数)：替身靠它让同一个世界在各候选下抽到同样的随机数。"""
@@ -216,6 +228,8 @@ class ModelEvaluator(Evaluator):
 
     def forward(self, frames: list[Obs], modes: list[int]):
         if self.strip_priv:
+            for o in frames:
+                assert_public(o.tok_ints)
             frames = [_no_priv(o) for o in frames]
         t0 = time.perf_counter()
         with self.torch.no_grad():

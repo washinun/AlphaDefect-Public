@@ -118,7 +118,7 @@ public sealed partial class Observation
             var cs = me.Creature.CombatState!;
             var props = MegaCrit.Sts2.Core.ValueProps.ValueProp.Unblockable | MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered | MegaCrit.Sts2.Core.ValueProps.ValueProp.Move;
             decimal d = card.DynamicVars.HpLoss.BaseValue;
-            d = MegaCrit.Sts2.Core.Hooks.Hook.ModifyHpLost(cs.RunState, cs, me.Creature, d, props, me.Creature, card, MegaCrit.Sts2.Core.Entities.Creatures.DamagePreviewTiming.None, MegaCrit.Sts2.Core.Hooks.HpLossHookPhase.All, out _);
+            d = MegaCrit.Sts2.Core.Hooks.Hook.ModifyHpLost(cs.RunState, cs, me.Creature, d, props, me.Creature, card, MegaCrit.Sts2.Core.Entities.Creatures.DamagePreviewTiming.Immediate, MegaCrit.Sts2.Core.Hooks.HpLossHookPhase.All, out _);
             return MathF.Floor((float)d);
         }
         catch { return 0; }
@@ -226,7 +226,7 @@ public sealed partial class Observation
             bool tWah = card.Tags.Contains(CardTag.Wah), tCho = card.Tags.Contains(CardTag.Cho), tKi = card.Tags.Contains(CardTag.Ki);
             int songPath = tCho && !cho ? me.Creature.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.SongPathPower>() : 0;
             if (songPath > 0) block += AfterimageBlock(cs, me, songPath);
-            if (me.Creature.GetPower<MegaCrit.Sts2.Core.Models.Powers.LullabyPower>() is { } lul && !PowerUsed(lul) && (wah || tWah) && (cho || tCho) && (ki || tKi))
+            if (me.Creature.GetPower<MegaCrit.Sts2.Core.Models.Powers.LullabyPower>() is { } lul && !(wah && cho && ki) && !PowerUsed(lul) && (wah || tWah) && (cho || tCho) && (ki || tKi))
                 block += AfterimageBlock(cs, me, lul.Amount);
             int well = me.Creature.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.AllIsWellPower>();
             if (well > 0)
@@ -331,7 +331,7 @@ public sealed partial class Observation
                     {
                         if (rain && per != null && per.TryGetValue(tgt, out var tv))
                             foreach (var o in hittable)
-                                if (!ReferenceEquals(o, tgt)) Add(o, new Hit(CapDmg(cs, o, me.Creature, (decimal)tv.pd, move, card), true, move, me.Creature, card), false);
+                                if (!ReferenceEquals(o, tgt)) Add(o, new Hit(CapDmg(cs, o, me.Creature, (decimal)(r == 0 ? tv.pd : perX![tgt]), move, card), true, move, me.Creature, card), false);
                         if (explo > 0)
                             foreach (var f in hittable)
                                 if (!(ReferenceEquals(f, tgt) && Dead(f))) Add(f, new Hit(HitDmg(cs, f, me.Creature, explo, unpowered, null), true, unpowered, me.Creature, null), false);

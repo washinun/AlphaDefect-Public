@@ -84,13 +84,22 @@ class Sts2Env:
         self._proc = _Process(dll, log, self.engine)
         self.labels = labels
 
-    def reset_run(self, character: str, ascension: int, seed: str, snapshots: bool = False) -> Obs:
-        self._proc.send({"op": "reset", "mode": "run", "character": character, "ascension": ascension,
-                         "seed": seed, "labels": self.labels, "snapshots": snapshots})
-        return parse(self._proc.recv())
+    def reset_run(self, character: str, ascension: int, seed: str, snapshots: bool = False,
+                  *, obs_format: int | None = None) -> Obs:
+        """Start a run; None leaves the engine's per-character format unchanged."""
+        return self._reset({"mode": "run", "character": character, "ascension": ascension,
+                            "seed": seed, "snapshots": snapshots}, obs_format)
 
-    def reset_combat(self, spec: dict) -> Obs:
-        self._proc.send({"op": "reset", "mode": "combat", "spec": spec, "labels": self.labels})
+    def reset_combat(self, spec: dict, *, obs_format: int | None = None) -> Obs:
+        """Start a combat; the format belongs to the reset request, not the spec."""
+        return self._reset({"mode": "combat", "spec": spec}, obs_format)
+
+    def _reset(self, req: dict, obs_format: int | None) -> Obs:
+        if obs_format is not None:
+            if type(obs_format) is not int:
+                raise ValueError("obs_format must be an integer or None")
+            req["obs_format"] = obs_format
+        self._proc.send({"op": "reset", "labels": self.labels, **req})
         return parse(self._proc.recv())
 
     def step(self, action: int) -> Obs:

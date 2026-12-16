@@ -448,6 +448,9 @@ public sealed partial class Observation
             var kInfo = F113 ? new Dictionary<CardModel, (int cost, int costNF, int free, int sc, int recall)>(playable.Count, ReferenceEqualityComparer.Instance) : null!;
             if (F113)
             {
+                if (!aimOn)
+                    for (int fi = 0; fi < foes.Count; fi++)
+                        if (foes[fi].HasPower<MegaCrit.Sts2.Core.Models.Powers.DislikeYouPower>()) { aimOn = true; break; }
                 foreach (var card in playable)
                 {
                     try

@@ -12,7 +12,7 @@
 公平性（2026-11-14 核对 v0.113.0 反编译源码）：战斗里的随机数都来自整局随机数组（抽牌、洗牌、生成卡牌与药水、敌人行动、目标、充能球……），
 reseed 全部换掉；遭遇自带的随机数只在开战前生成敌人阵容时用；玩家自己的随机数组（奖励、商店、变化、战斗外生成）战斗里不用。
 种子在游戏画面右上角本来就显示；重放用真实种子只是为了还原“已经发生的过去”，推演的未来一律是 reseed 之后的新随机数。
-已知局限：被效果放到抽牌堆顶、玩家其实知道的牌，reseed 也一并打乱了（只会让搜索略保守）。
+默认仍打乱效果放到抽牌堆顶的已知牌；设 keep_top=true 可保留它们。
 
 同步：一个“镜像”进程跟着实机一步一步走（同样的 reset 参数，带候选文字和路线摘要，与模组发的帧逐字节可比）。每个实机帧都和镜像的帧比原始字节：
 相同才算对得上；动作被模组丢弃（同一帧再发一次）时退掉最后一个动作重建；别的不一致（游戏读档接上、中途连上、规则差异）这一局余下不搜，按贪心。
@@ -71,6 +71,17 @@ class HeadlessSearchConfig:
     engine_log: str | None = None     # 引擎的标准错误追加到这里
     pimc: dict = field(default_factory=dict)
 
+    reseed_rewards: bool = True       # 不读引擎目录的旧哨兵；false 仅用于复现旧实验
+    keep_top: bool = False           # 保持历史抽牌重采样；公开已知牌序可单独启用
+
+    def __post_init__(self):
+        for name in ("reseed_rewards", "keep_top"):
+            if not isinstance(getattr(self, name), bool):
+                raise ValueError(f"{name} must be a boolean")
+
+    def world_reseed_options(self) -> dict[str, bool]:
+        return {"rewards": self.reseed_rewards, "keep_top": self.keep_top}
+
     @classmethod
     def from_dict(cls, d: dict | None) -> "HeadlessSearchConfig":
         d = dict(d or {})
@@ -82,6 +93,7 @@ class HeadlessSearchConfig:
             acts = [x.strip() for x in acts.split(",") if x.strip()]
         kw = {k: d[k] for k in ("enabled", "budget_ms", "hang_ms", "procs", "max_consecutive_failures", "seed", "device", "dll", "engine_log")
               if d.get(k) is not None}
+        kw.update({k: d[k] for k in ("reseed_rewards", "keep_top") if k in d})
         if d.get("sim_log") and "engine_log" not in kw:
             kw["engine_log"] = d["sim_log"]
         bad = [r for r in rooms if r not in COMBAT_ROOMS]
@@ -204,7 +216,7 @@ class HeadlessSearchAdvisor:
                 self._workers.append(_Worker(self._dll, self.config.engine_log))
             # 预热：.NET 第一次跑重放要好几秒（JIT），先让每个进程各开一局走几十步
             for w in self._workers:
-                w.send({"op": "reset", "mode": "run", "character": "DEFECT", "ascension": 10, "seed": "HLWARM", "replay": [0] * 60, "reseed": 1, "first": 0})
+                w.send({"op": "reset", "mode": "run", "character": "DEFECT", "ascension": 10, "seed": "HLWARM", "replay": [0] * 60, "reseed": 1, "first": 0, **self.config.world_reseed_options()})
             for w in self._workers:
                 w.recv()
         except Exception as e:
@@ -452,7 +464,8 @@ class HeadlessSearchAdvisor:
                 w = queue.pop(0)
                 w.left = left0
                 # 推演用的帧不要候选文字（编码省一点）；局面、候选顺序与镜像相同
-                wk.send({**self._run, "labels": False, "replay": list(self._hist), "reseed": int(w.seed) & 0xFFFFFFFF, "first": int(w.cand)})
+                wk.send({**self._run, "labels": False, "replay": list(self._hist), "reseed": int(w.seed) & 0xFFFFFFFF, "first": int(w.cand),
+                         **self.config.world_reseed_options()})
                 busy[j] = w
             if not busy:
                 break

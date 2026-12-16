@@ -143,6 +143,9 @@ Checks (`tools/obs_v23_check.py`): default formats of all five characters plus f
 | reset `"obs_format": 19–23` | encode with this format instead of the character's default |
 | reset `"loop_cut": true` | ends a turn that keeps returning to the same state (Regent DR #10) |
 | reset `"stall_turns": N` | loses a fight after N turns without progress (Regent DR #13, #20) |
+| reset `"canonical_draw": true` | orders draw-pile copies that tie on card ID and upgrade level by their public token content, so a reseed cannot change the frame through their hidden pile order (`Engine/Obs/DrawTies.cs`; off by default, frames without it unchanged) |
+
+Use `canonical_draw` only as an explicit C# reset option. It canonicalizes the **unknown** draw-pile token records without changing the engine's draw order or moving the known top-card prefix. It does not change model defaults, checkpoint loading, training, or historical reproduction. The raw privileged draw-order features, when requested, remain attached to their cards. It does not enforce invariance on selection candidates or other observation channels. The archived `game-v0.111.0/` tree, Sts2SimServe and the Rust engine do not implement this flag. For a controlled comparison, keep the same build, checkpoint, and seeds and use `tools/ability_test.py --req-extra '{"canonical_draw": true}'` on a supported C# build (also keep any required historical `obs_format` override).
 
 **`resolve`** works only at the top-level play decision of a fight in run mode. It kills all enemies with `force: true` (repeating for splits and summons), runs the game's win check so end-of-combat effects and rewards happen normally, then sets HP and drops the named potions. Old and new builds produced 2,385 byte-identical frames on the same seeds. Silent training uses it to skip fights the network predicts as near-certain wins; see [21](21_combat_outcome_prediction_and_skipping.md).
 

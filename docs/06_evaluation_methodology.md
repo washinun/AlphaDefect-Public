@@ -66,3 +66,9 @@ Against the pre-change baseline (or a control), if the last 12 evaluations show 
 | `tools/eval_seeds.py`, `tools/seed_pool.py` | seed pools |
 
 Per-seed results of 291 tests are in [`data/evaluation/seed_outcomes_capability_tests.csv.gz`](../data/evaluation/), enough to redo any paired comparison above.
+
+### Whole-run search: keeping the known draw-pile prefix
+
+For the C# v0.113.1 and v0.114.0 whole-run evaluator (`tools/future/run_search.py` in the corresponding version tree), add `--keep-top` to preserve the positions of cards the player already knows while resampling the rest of the draw pile. The default remains off to reproduce the published search runs; it does not change training or checkpoint formats. Post-combat reward resampling stays on unless you explicitly pass `--no-reseed-rewards` (which now overrides the engine's `reseed_rewards.on` file).
+
+Use a fresh `--out` per experimental arm. `experiment.json` identifies the search options, shard count, seed pool, weights, code and engine inputs; all result and label rows carry the same `experiment_id`. Resume with the same configuration, including runtime/device settings. Legacy output directories without a manifest cannot be resumed by this evaluator. If an interruption leaves partial results or labels without a committed result, use a fresh output directory instead of appending to those files. When using `--replays`, look under `<replays>/<experiment_id>/`; arms may share the replay parent, not the experiment subdirectory. A matching manifest does not prove bit-for-bit reproducibility across changes to hardware or native runtimes.

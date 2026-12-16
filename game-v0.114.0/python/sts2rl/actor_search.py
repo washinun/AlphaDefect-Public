@@ -31,6 +31,8 @@ class ActorSearch:
         if str(REPO / "tools" / "future") not in sys.path:
             sys.path.insert(0, str(REPO / "tools" / "future"))
         import run_search as RS
+        from boss_pimc import public_req
+        self.public_req = public_req
         self.rooms = {r for r in cfg.search_collect_rooms.split(",") if r}
         self.net = net
         out = os.path.join(cfg.run_dir, "search_collect")
@@ -75,7 +77,8 @@ class ActorSearch:
         hist = list(t.actions)
         dec = zlib.crc32(f"{t.spec.get('seed')}:{len(hist)}".encode()) & 0x3FFFFFFF
         t0 = time.perf_counter()
-        res = R.search(t.req, hist, o, p, dec)
+        # t.req 是训练采集的 reset（privileged、future_content、oracle 只给价值头）；推演世界只用公开信息（boss_pimc.public_req）
+        res = R.search(self.public_req(t.req), hist, o, p, dec)
         self.stat["ms"] += (time.perf_counter() - t0) * 1000.0
         self.stat["searches"] += 1
         b = int(res["best"])

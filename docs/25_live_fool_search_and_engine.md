@@ -75,7 +75,7 @@ The live policy process (`play_live.py`, not in this repository) watches a senti
 
 ### 3.2 What is here and what is not
 
-- `python/sts2rl/tree_live.py` (the live version of `run_search.py`'s whole-run search, line for line) and `python/sts2rl/headless_search.py` (the mirror, the rollout pool and the older headless PIMC) are copied unchanged from the stream machine's working tree as it ran on 2026-11-17; they were not yet committed in the working repository. They import `sts2env` and `tools/sim_pimc.py` from this branch.
+- `python/sts2rl/tree_live.py` (the live version of `run_search.py`'s whole-run search, line for line) and `python/sts2rl/headless_search.py` (the mirror, the rollout pool and the older headless PIMC) are copied unchanged from the stream machine's working tree as it ran on 2026-11-17; they were not yet committed in the working repository. Live search now explicitly resamples post-combat rewards (`"reseed_rewards": true` by default), independent of the legacy engine-directory marker. It retains the historical draw reshuffle by default; set `"keep_top": true` in the live settings to preserve the known draw-pile prefix. The settings are independent. Set `"reseed_rewards": false` only to reproduce older runs that did not resample rewards. The debug log records the effective reward setting when reseeding, including when a legacy request omits it. They import `sts2env` and `tools/sim_pimc.py` from this branch.
 - Not included: the live policy driver `play_live.py`, the game bridge mod (`engine/Sts2Bridge/`), the overlay and host avatar, and the switch-over script. Without the driver and the mod the adapter does not run; the offline tools in §5 reproduce the same search on the headless engine.
 
 ## 4. The engine for v0.113.1
@@ -133,3 +133,6 @@ load_state(net, blob["state"], blob["content_names"])
 - The search-in-training pilot that started on 2026-11-17 after the pause (a search-KL auxiliary loss on machine B, labels from machine C; working repository `5ac95d6` onward), and the I2A test before it. Both are in progress.
 - Operations scripts under `tools/remote/` changed after 2026-11-14 (supervision, evaluation, the paused Fool line).
 - The live driver, bridge mod, overlay and switch-over tooling (§3.2).
+
+
+中文补充：实时搜索默认重采样战后奖励（`"reseed_rewards": true`），不依赖引擎目录中的旧标记文件。默认仍按历史评测重洗抽牌堆；可独立设置 `"keep_top": true`，保留玩家已知的堆顶牌序。`"reseed_rewards": false` 仅用于复现未重采样的旧实验。引擎在故障日志中记录重采样时实际生效的奖励设置，以便在不同目录重放。

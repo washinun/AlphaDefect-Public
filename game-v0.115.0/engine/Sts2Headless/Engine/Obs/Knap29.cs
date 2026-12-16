@@ -177,7 +177,7 @@ public sealed partial class Observation
             avail = pcs.AvailableArrowCount;
             int kvN = Math.Clamp(me.Creature.GetPowerAmount<KiVersePower>(), 0, 3);
             int otp = Math.Clamp(me.Creature.GetPowerAmount<OneTwoPunchPower>(), 0, 3);
-            bool aimOn = me.Creature.HasPower<AimPower>() || me.Creature.HasPower<QuietusPower>();
+            bool aimOn = me.Creature.HasPower<AimPower>() || me.Creature.HasPower<QuietusPower>() || f.HasPower<DislikeYouPower>();
             int voidLeft = VoidLeft(me);
             voidOn = voidLeft > 0;
             int chord = !PlayedWah(me) ? me.Creature.GetPowerAmount<ViolentChordPower>() : 0;

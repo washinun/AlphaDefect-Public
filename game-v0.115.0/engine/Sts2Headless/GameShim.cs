@@ -25,10 +25,11 @@ public static class GameShim
         Prefix(typeof(CommandLineHelper), nameof(CommandLineHelper.GetValue), nameof(ReturnNull));
         // 崩溃上报：静态构造需要 Godot，全部置空
         NoOp(typeof(SentryService), "AddBreadcrumb", "CaptureException", "CaptureMessage", "SetTag", "SetExtra");
-        // v0.115.0：ModManager.Initialize 开头调 ModHelper.RecordLogPath（Godot 的 ProjectSettings.GlobalizePath 取日志路径），无头下是 Godot 原生调用，置空
-        NoOp(typeof(MegaCrit.Sts2.Core.Modding.ModHelper), "RecordLogPath");
         // 存档：训练不写盘
         NoOp(typeof(SaveManager), "SaveRun", "SaveSettings", "SaveProfile", "SaveRunHistory", "SaveProgressFile", "SavePrefsFile");
+        // v0.115 records the GUI log path before the game's TestMode mod-init early return.
+        // Headless runs have no GUI log; keep normal TestMode initialization for everything else.
+        NoOp(typeof(MegaCrit.Sts2.Core.Modding.ModHelper), "RecordLogPath");
         NoOp(typeof(RunManager), "WriteReplay");   // 战斗回放写盘
         // 纯表现层命令（对白、思考气泡、特效、音效）：整类置空，返回默认值
         foreach (Type t in new[] { typeof(TalkCmd), typeof(ThinkCmd), typeof(VfxCmd), typeof(SfxCmd) }) SkipAll(t);

@@ -35,7 +35,7 @@ public sealed partial class Observation
         return MathF.Floor((float)Math.Max(0m, n));
     }
 
-    static bool IsAimLike(AbstractModel l) => l is AimPower or QuietusPower;
+    static bool IsAimLike(AbstractModel l) => l is AimPower or QuietusPower or DislikeYouPower;
 
     /// <summary>
     /// 瞄准、寂灭只加在第一次箭攻击上（AimPower / QuietusPower.BeforeAttack 记下第一条 FromArrow 的有力攻击，AfterAttack 扣层数或移除）：
@@ -46,7 +46,7 @@ public sealed partial class Observation
         try
         {
             var me = c.Owner.Creature;
-            if (pd <= 0 || !(me.HasPower<AimPower>() || me.HasPower<QuietusPower>())) return pd;
+            if (pd <= 0 || !(me.HasPower<AimPower>() || me.HasPower<QuietusPower>() || t?.HasPower<DislikeYouPower>() == true)) return pd;
             float all = DmgRecalc(c, t, _ => false), ex = DmgRecalc(c, t, IsAimLike);
             if (all < 0 || ex < 0) return pd;
             return Math.Max(0, pd - (all - ex));
@@ -369,12 +369,9 @@ public sealed partial class Observation
                 case ForgottenRitual when CombatManager.Instance.History.Entries.OfType<MegaCrit.Sts2.Core.Combat.History.Entries.CardExhaustedEntry>()
                                              .Any(e => e.HappenedThisTurn(me.Creature.CombatState!)):
                     en += Var("Energy"); break;
+                case SteadyCadence: cards += MegaCrit.Sts2.Core.Commands.MelodyCmd.MelodyCount(me); break;
                 case CompileDriver:
                     if (c.DynamicVars.TryGetValue("CalculatedCards", out var cc) && cc is CalculatedVar cv) cards += (float)cv.Calculate(tgt) * plays;
-                    break;
-                // v0.115.0：平稳韵律抽“旋律数”张后法失全部旋律（MelodyCmd.LoseAll），重放时第二次起抽 0 张，不乘打出次数
-                case SteadyCadence:
-                    if (c.DynamicVars.TryGetValue("CalculatedCards", out var cc2) && cc2 is CalculatedVar cv2) cards += (float)cv2.Calculate(tgt);
                     break;
                 case DaggerThrow or EscapePlan: cards += plays; break;
                 case KiHop when tgt != null && NailHits(tgt): cards += Var("Cards") * plays; break;

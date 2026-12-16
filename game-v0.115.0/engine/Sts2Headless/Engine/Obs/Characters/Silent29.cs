@@ -347,12 +347,9 @@ public sealed partial class Observation
             if (DrawCards.Contains(card.GetType()) && card.DynamicVars.TryGetValue("Cards", out var cv)) n += (float)cv.BaseValue * plays;
             switch (card)
             {
+                case SteadyCadence: n += MegaCrit.Sts2.Core.Commands.MelodyCmd.MelodyCount(me); break;
                 case CompileDriver:
                     if (card.DynamicVars.TryGetValue("CalculatedCards", out var cc) && cc is MegaCrit.Sts2.Core.Localization.DynamicVars.CalculatedVar ccv) n += (float)ccv.Calculate(tgt) * plays;
-                    break;
-                // v0.115.0：平稳韵律抽后失去全部旋律，重放第二次起抽 0 张
-                case SteadyCadence:
-                    if (card.DynamicVars.TryGetValue("CalculatedCards", out var cc2) && cc2 is MegaCrit.Sts2.Core.Localization.DynamicVars.CalculatedVar ccv2) n += (float)ccv2.Calculate(tgt);
                     break;
                 case DaggerThrow or EscapePlan: n += plays; break;
                 case CalculatedGamble: n += discarded; break;

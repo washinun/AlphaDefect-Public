@@ -55,7 +55,12 @@ def main() -> None:
     # 载入照 ability_test.load_net：内容先验按特征名对齐、检查点之后新增的词表 ID 的嵌入行清零（不清零是建网时的随机值）
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from ability_test import load_net
+    from sts2rl.checkpoint_obs import resolve_obs_format
     net, blob = load_net(a.ckpt)
+    try:
+        obs_format = resolve_obs_format(a.character, [(a.ckpt, blob)], a.obs_format)
+    except ValueError as exc:
+        ap.error(str(exc))
     net.eval()
     # 局外帧扩展注意力（cfg.macro_attend）的网络组批要带 attend=True，否则输入喂错（ability_test.EnsembleNet.from_ragged 的说明；
     # 2026-11-25 用铁甲战士第 24,782 版打 v0.114.0 语料时没带，1 局只走到第 5 层）
@@ -90,7 +95,7 @@ def main() -> None:
         seed = f"{a.prefix}{s:04d}"
         req = {"op": "reset", "mode": "run", "character": a.character, "ascension": 10, "seed": seed, "route_summary": True, "snapshots": True}
         if a.privileged: req["privileged"] = True
-        if a.obs_format is not None: req["obs_format"] = a.obs_format
+        if obs_format is not None: req["obs_format"] = obs_format
         raw, o = request(req)
         n_comb, steps = 0, 0
         rng = np.random.default_rng(s * 7919 + 17)

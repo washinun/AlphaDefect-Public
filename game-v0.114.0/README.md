@@ -46,6 +46,23 @@ dotnet bin/Release/net9.0/Sts2Headless.dll selfcheck
 
 Run the Python tools from inside `game-v0.114.0/` so that they pick up this folder's `engine/` and catalog.
 
+### Observation format when evaluating checkpoints
+
+Run from this directory after building the v0.114.0 engine. The released Ironclad v24,782 EMA and raw checkpoints declare format 28. The evaluation tools request it automatically; the engine's Ironclad default stays at 29 for training and model-free callers.
+
+```bash
+python -I tools/ability_test.py --character IRONCLAD --ckpt ../weights/files_v6/ironclad_ema_v24782.pt --asc 10-10 --runs 1 --envs 1 --out /tmp/ironclad-v24782
+```
+
+- Both `tools/ability_test.py` and `tools/sim_corpus.py` read the checkpoint's format. For older files without the field, the engine keeps its default unless you pass `--obs-format N`. The existing `ability_test.py --req-extra '{"obs_format": 28}'` syntax still works.
+- An explicit format must agree with recorded metadata. Every member of an ensemble uses the same frame; mismatched known formats fail before play. If some members lack metadata and a known member needs a non-default format, pass that format explicitly only after confirming the legacy members use it.
+- Python callers can use `env.reset_run("IRONCLAD", 10, seed, obs_format=28)` or `env.reset_combat(spec, obs_format=28)`. Omitting the keyword leaves the choice to the engine.
+
+Run the regression tests with `PYTHONPATH=python python -m unittest discover -s tests -v`; add `STS2_TEST_REAL_ENGINE=1` after building to exercise both reset modes against the real engine.
+
+
+The C# engine supports the opt-in reset option `{"canonical_draw": true}` (see [engine notes](../docs/22_engine_updates.md)). This orders tied, distinguishable copies in the hidden draw-pile token list by public content. It does not change draw mechanics, automatically migrate any checkpoint, or enable the option by default for training or evaluation.
+
 ## Checks
 
 Reference engine: the top level of this repository built for v0.113.1. Details and the remaining differences are in `适配报告.md`.

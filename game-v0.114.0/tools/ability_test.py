@@ -25,6 +25,7 @@ import torch  # noqa: E402
 from sts2rl.actor import MODE_RUN  # noqa: E402
 from sts2rl.evaluator import play, run_pos  # noqa: E402
 from sts2rl.catalog import Catalog  # noqa: E402
+from sts2rl.checkpoint_obs import checkpoint_reset_options  # noqa: E402
 from sts2rl.model import ModelConfig, PolicyValueNet, load_state, zero_new_vocab  # noqa: E402
 
 VOCAB_N_LEGACY = 1873      # 同 train.py：检查点开始记录词表大小（vocab_n）之前，词表都是 1,873 项
@@ -102,6 +103,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--obs-format", type=int, help="Override the engine default for legacy checkpoints; must agree with recorded metadata.")
     ap.add_argument("--asc", default="0-10", help="进阶范围，如 0-10")
     ap.add_argument("--runs", type=int, default=1000)
     ap.add_argument("--shard", default="0/1")
@@ -139,6 +141,7 @@ def main() -> None:
     net = net.to(a.device)
     version = int(blob["version"])
     members = [version]
+    formats = [(a.ckpt, {"obs_format": blob.get("obs_format")})]
     ens_paths = (a.ensemble.split(",") if a.ensemble else []) + ([l.strip() for l in open(a.ensemble_file) if l.strip()] if a.ensemble_file else [])
     ens_paths = [x for x in ens_paths if os.path.abspath(x) != os.path.abspath(a.ckpt)]     # --ckpt 自己已经是成员
     if ens_paths:
@@ -147,8 +150,14 @@ def main() -> None:
             m, b2 = load_net(path)
             m = m.to(a.device)
             nets.append(m); members.append(int(b2["version"]))
+            formats.append((path, {"obs_format": b2.get("obs_format")}))
         net = EnsembleNet(nets, a.ens_method).eval()
         print(f"多快照集成（{a.ens_method}）：{len(members)} 个，{members[:3]}…{members[-3:]}", flush=True)
+    try:
+        extra = json.loads(a.req_extra) if a.req_extra else {}
+        req_extra = checkpoint_reset_options(a.character, formats, a.obs_format, extra)
+    except ValueError as exc:
+        ap.error(str(exc))
     if a.perturb > 0:
         g = torch.Generator().manual_seed(a.perturb_seed)
         with torch.no_grad():
@@ -156,7 +165,6 @@ def main() -> None:
                 if prm.numel() > 1:
                     prm.add_(torch.randn(prm.shape, generator=g).to(prm.device) * prm.float().std() * a.perturb)
         print(f"权重扰动 {a.perturb}（种子 {a.perturb_seed}）", flush=True)
-    req_extra = json.loads(a.req_extra) if a.req_extra else {}
     lo, hi = map(int, a.asc.split("-"))
     k, n = map(int, a.shard.split("/"))
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
